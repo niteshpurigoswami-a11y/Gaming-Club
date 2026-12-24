@@ -1,4 +1,5 @@
-# Gaming Club • private playtest build
+# Gaming Club V2 • private playtest build
+**Existing V1 installation? Start with UPDATE_V2.md.**
 
 Ludo and Teen Patti with friends. Free virtual points only. No deposits, UPI, payment screenshots, exchange, transfers, cash prizes or withdrawals. Club deductions are an internal statistic. This is original game code and UI. It uses familiar tabletop mechanics.
 

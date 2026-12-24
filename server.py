@@ -37,8 +37,11 @@ def setup():
         db=json.loads(row[0])
         if db.get('demo'):require(env('DEMO')=='1' and env('HOST','127.0.0.1')=='127.0.0.1','Demo limited to local machine')
         # A process restart interrupted live play. Refund it once, and stop auto-rematches.
-        for r in db['rooms'].values():
+        for key,r in list(db['rooms'].items()):
             if r['phase']=='play':cancel(db,r,True)
+            if r['game']=='Ludo' and r['mode'] not in MODES:
+                del db['rooms'][key]
+                continue
             if r['phase']=='pick':r.update(phase='lobby',turn='')
             r['deadline']=0
         save()
@@ -98,6 +101,8 @@ def snapshot(u):
             if m['at']>time()-days*86400:
                 for w in m['winners']:counts[w]+=1
         z['leaders'].append(sorted(counts.items(),key=lambda x:-x[1])[:30])
+    if r:
+        z['room']['balances']={x:db['users'][x]['bal'] for x in r['seats']}
     if u=='admin':
         z['admin']=dict(reviews=reviews(),users={k:[v['bal'],v['blocked']] for k,v in db['users'].items()},commission=db['commission'],
              rooms=[[j['id'],j['game'],j['phase'],len(j['seats'])] for j in db['rooms'].values()],
@@ -178,7 +183,7 @@ def action(u,d):
         return
     if a=='invite':
         require(r and v in p['friends'])
-        return db['users'][v]['tg'],f'{u} invited you to room {r["id"]} • {URL}'
+        return db['users'][v]['tg'],f'{u} invited you to room {r["id"]} • {URL}/?join={r["id"]}'
     if a in ('create','join','start'):require(not db['maintenance'],'Maintenance')
     if a in ('create','join'):
         require(not r,'Already seated')

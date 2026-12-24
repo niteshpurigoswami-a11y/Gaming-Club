@@ -54,8 +54,43 @@ class Rules(ut.TestCase):
     def test_six(self):
         db,r=fixture()
         with patch('engine.verify_roll',lambda seed,n:n):
-            for n in [6,6,5]:
-                roll(r);self.assertEqual(r['last'],n);move(db,r,0)
+            u=r['turn']
+            for _ in range(2):
+                roll(r);self.assertEqual(r['last'],6);move(db,r,0)
+            before=r['pieces'][u][:]
+            roll(r)
+            self.assertEqual(r['last'],6)
+            self.assertNotEqual(r['turn'],u)
+            self.assertEqual(r['dice'],0)
+            self.assertEqual(before,r['pieces'][u])
+    def test_only_two_ludo_modes(self):
+        self.assertEqual(MODES,['Classic','Team Up'])
+        for m in ('Quick','One Token'):
+            with self.assertRaises(ValueError):newroom('ROOM','a','Ludo',m,2,5000)
+    def test_old_room_migration(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,{'CLUB_DB':folder+'/old.db','DATABASE_URL':'','DEMO':'1','HOST':'127.0.0.1'}),patch.object(s,'TOKEN',''):
+            s.setup()
+            r=newroom('OLD','player1','Ludo','Classic',2,5000)
+            r['seats'].append('player2')
+            s.db['rooms']['OLD']=r
+            begin(s.db,r)
+            r['mode']='Quick'
+            old=s.db['users']['player1']['hash']
+            s.save();s.con.close()
+            s.setup()
+            self.assertNotIn('OLD',s.db['rooms'])
+            self.assertEqual(s.db['users']['player1']['bal'],1000000)
+            self.assertEqual(s.db['users']['player1']['hash'],old)
+            self.assertEqual(len(s.db['matches']),1)
+            s.con.close()
+    def test_classic_percentages(self):
+        for n,expected in [(2,[19000,0]),(3,[18000,10500,0]),(4,[22000,11000,5000,0])]:
+            db,r=fixture(n)
+            r['finished']=r['players'][:-1]
+            lfinish(db,r)
+            self.assertEqual(list(r['result']['awards'].values()),expected)
+            self.assertEqual(db['commission'],n*500)
     def test_rank(self):
         self.assertGreater(rank(['A♠','2♥','3♠']),rank(['K♠','Q♥','J♠']))
         self.assertGreater(score(['2♠','3♥','5♦'],'Muflis'),score(['A♠','A♥','A♦'],'Muflis'))

@@ -15,18 +15,18 @@ with sync_playwright() as pw:
         p.fill('#user','player'+str(i))
         p.fill('#pass','local-only-demo')
         p.click('#login button')
-        p.wait_for_selector('#code,[data-a=leave]')
-        if p.locator('[data-a=leave]').count():p.click('[data-a=leave]')
+        p.wait_for_selector('.tile,.toolbar')
+        if p.locator('.toolbar').count():p.click('.toolbar button:first-child');p.click('[data-a=leave]')
     a,b=pages
     def click(p,action):p.click('[data-a='+action+']')
     for i in [0,1]:
-        a.wait_for_selector('#code')
+        a.wait_for_selector('.tile')
         a.screenshot(path='/tmp/lobby.png')
         a.locator('.tile').nth(i).click()
         click(a,'create')
         a.wait_for_selector('[data-a=copy]')
         code=a.evaluate('state.room.id')
-        b.fill('#code',code);click(b,'join')
+        b.click('button.violet.wide');b.fill('#code',code);click(b,'join');click(b,'confirmed')
         b.wait_for_selector('[data-a=ready]')
         click(a,'ready');click(b,'ready')
         a.wait_for_function('state.room.ready.length==2')
@@ -35,7 +35,7 @@ with sync_playwright() as pw:
         p=pages[int(a.evaluate('state.room.turn')[-1])-1]
         if i:
             p.locator('[data-a=deal]').last.click()
-            a.wait_for_selector('.felt')
+            a.wait_for_selector('.oval')
             click(a,'see')
             a.wait_for_function('state.room.hand.length===2')
             a.screenshot(path='/tmp/table.png')
@@ -47,7 +47,7 @@ with sync_playwright() as pw:
             a.wait_for_function('state.room.last>0')
             a.screenshot(path='/tmp/board.png')
         for t in pages:
-            click(t,'leave');t.wait_for_selector('#code')
+            t.click('.toolbar button:first-child');click(t,'leave');t.wait_for_selector('.tile')
     print('Browser errors',errors)
     assert not errors
     print('Two isolated mobile sessions passed')
