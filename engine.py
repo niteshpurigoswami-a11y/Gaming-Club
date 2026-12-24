@@ -24,7 +24,7 @@ def verify_roll(seed,faces):
 
 
 rng = SystemRandom()
-MODES = ['Classic','Quick','One Token','Team Up']
+MODES = ['Classic','Team Up']
 VARIANTS = ['Classic','Muflis','AK47','Low Joker','High Joker','2 Card']
 DECK = [r+s for r in '23456789TJQKA' for s in '♠♥♦♣']
 SAFE = {0,8,13,21,26,34,39,47}
@@ -129,11 +129,10 @@ def begin(db,r):
         return
     for u in p: charge(db,r,u,r['fee'])
     r.update(phase='play',turn=rng.choice(p),deadline=time()+15,dice=0,last=0,finished=[],six=0,
-        pieces={u:[-1]*(1 if r['mode']=='One Token' else 4) for u in p},colors=dict(zip(p,[0,2] if len(p)==2 else range(len(p)))))
+        pieces={u:[-1]*4 for u in p},colors=dict(zip(p,[0,2] if len(p)==2 else range(len(p)))))
     next_dice(r)
     r['proof']=[]
-    if r['mode']=='Quick':
-        for u in p:r['pieces'][u][0]=0
+
 
 def deal(db,r,mode):
     require(r['phase']=='pick' and mode in VARIANTS)
@@ -269,13 +268,16 @@ def next_ludo(r,bonus=False):
 
 def roll(r):
     require(not r['dice'])
-    faces=5 if r['six']>=2 else 6
+    faces=6
     d=verify_roll(r['secret'],faces)
     r['proof'].append([r['turn'],faces,d,r['commit'],r['secret']])
     next_dice(r)
     r.update(dice=d,last=d,six=r['six']+1 if d==6 else 0)
     log(r,r['turn']+' • '+str(d))
-    if not legal(r):next_ludo(r,d==6)
+    if r['six']==3:
+        log(r,'Three sixes • turn skipped')
+        next_ludo(r)
+    elif not legal(r):next_ludo(r,d==6)
 
 def move(db,r,i):
     require(i in legal(r))
@@ -288,8 +290,10 @@ def move(db,r,i):
             for j,t in enumerate(a):
                 if 0<=t<=50 and square(r,x,t)==square(r,u,k):
                     a[j]=-1;hit=True
-    if r['mode']!='Team Up' and (min(arr)==56 or (r['mode']=='Quick' and k==56)):
+    if r['mode']!='Team Up' and min(arr)==56:
         r['finished'].append(u)
+    if hit:log(r,u+' • Capture')
+    if k==56:log(r,u+' • Home')
     if not lfinish(db,r):next_ludo(r,d==6 or hit or k==56)
 
 def leaveplay(db,r,u):
