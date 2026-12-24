@@ -1,0 +1,2 @@
+Standard [(1, 162645), (2, 162742), (3, 163171), (4, 163035), (5, 162887), (6, 162470)] after two sixes [(1, 4545), (2, 4693), (3, 4627), (4, 4528), (5, 4657)]
+100,000 shuffles. Distinct first cards 52 min/max occurrences 1825 2090
