@@ -94,6 +94,8 @@ def snapshot(u):
              ledger=[e for e in db['ledger'] if e['u']==u][-40:],
              requests={k:q for k,q in db['requests'].items() if q['user']==u and not q.get('status')},
              history=[m for m in db['matches'] if u in m['paid']][-20:])
+    visible=set([u]+(r['seats']+r['players'] if r else []))
+    z['avatars']={x:db['users'][x]['avatar'] for x in visible if 'avatar' in db['users'][x]}
     z['leaders']=[]
     for days in (1,7,30,999999):
         counts=defaultdict(int)
@@ -167,6 +169,10 @@ def action(u,d):
         p.update(hash=password(v),temp=False)
         return
     require(not p['temp'])
+    if a=='avatar':
+        require(type(v) is int and 0<=v<9)
+        p['avatar']=v
+        return
     if a=='logout':p['session']='';return
     if a=='admin':
         require(u=='admin')

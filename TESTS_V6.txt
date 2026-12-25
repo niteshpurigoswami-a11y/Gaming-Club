@@ -1,0 +1,12 @@
+Executing <Task pending name='Task-2' coro=<Web.test_eight_player_table() running at /workspace/scratch/4eeaddd546e0/v6/test_club.py:320> cb=[_run_until_complete_cb() at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:181] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/runners.py:100> took 0.308 seconds
+Executing <Task pending name='Task-49' coro=<Web.test_live() running at /workspace/scratch/4eeaddd546e0/v6/test_club.py:322> cb=[_run_until_complete_cb() at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:181] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/runners.py:100> took 0.310 seconds
+----------------------------------------------------------------------
+Ran 40 tests in 1.611s
+
+OK
+Render checks passed in Hindi and English
+Both orientations, rotated Ludo paths and joker indicators checked
+231 screen states checked
+Offline scripted practice: all ten transitions passed
+Browser smoke: NOT RUN to completion; local Chromium launcher exists but Chromium executable is missing. No real-device Safari checks.
+Final renderer and scripted preview checks repeated after spacing adjustment: PASS.

@@ -1,2 +1,2 @@
-All rolls [(1, 166522), (2, 165731), (3, 166686), (4, 166771), (5, 167121), (6, 167169)]
-100,000 shuffles. Distinct first cards 52 min/max occurrences 1823 2009
+All rolls [(1, 166617), (2, 166962), (3, 166566), (4, 166852), (5, 166597), (6, 166406)]
+100,000 shuffles. Distinct first cards 52 min/max occurrences 1813 2019
