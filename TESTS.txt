@@ -1,3 +1,15 @@
+test_choices (test_club.Avatar.test_choices) ... ok
+test_private_view (test_club.Avatar.test_private_view) ... ok
+test_auto_capture (test_club.DiceFlow.test_auto_capture) ... ok
+test_auto_win_settled_once (test_club.DiceFlow.test_auto_win_settled_once) ... ok
+test_first_six_releases (test_club.DiceFlow.test_first_six_releases) ... ok
+test_manual_tap (test_club.DiceFlow.test_manual_tap) ... ok
+test_no_move (test_club.DiceFlow.test_no_move) ... ok
+test_only_one_fits (test_club.DiceFlow.test_only_one_fits) ... ok
+test_only_open_pawn (test_club.DiceFlow.test_only_open_pawn) ... ok
+test_six_with_choice (test_club.DiceFlow.test_six_with_choice) ... ok
+test_team_auto (test_club.DiceFlow.test_team_auto) ... ok
+test_250_boot_cap_all_modes (test_club.Rules.test_250_boot_cap_all_modes) ... ok
 test_all_in (test_club.Rules.test_all_in) ... ok
 test_approval (test_club.Rules.test_approval) ... ok
 test_autoplay (test_club.Rules.test_autoplay) ... ok
@@ -8,6 +20,7 @@ test_ludo_random_full_matches (test_club.Rules.test_ludo_random_full_matches) ..
 test_no_friendly_fire (test_club.Rules.test_no_friendly_fire) ... ok
 test_old_room_migration (test_club.Rules.test_old_room_migration) ... ok
 test_only_two_ludo_modes (test_club.Rules.test_only_two_ludo_modes) ... ok
+test_out_of_turn (test_club.Rules.test_out_of_turn) ... ok
 test_proof (test_club.Rules.test_proof) ... ok
 test_rank (test_club.Rules.test_rank) ... ok
 test_reconnect (test_club.Rules.test_reconnect) ... ok
@@ -15,16 +28,23 @@ test_refund (test_club.Rules.test_refund) ... ok
 test_side (test_club.Rules.test_side) ... ok
 test_six (test_club.Rules.test_six) ... ok
 test_team (test_club.Rules.test_team) ... ok
+test_team_moves_both_turns (test_club.Rules.test_team_moves_both_turns) ... ok
+test_three_blinds_after_auto_pack (test_club.Rules.test_three_blinds_after_auto_pack) ... ok
 test_three_exit (test_club.Rules.test_three_exit) ... ok
 test_tie (test_club.Rules.test_tie) ... ok
 test_two_exit (test_club.Rules.test_two_exit) ... ok
 test_variants (test_club.Rules.test_variants) ... ok
 test_vote (test_club.Rules.test_vote) ... ok
-test_live (test_club.Web.test_live) ... 
+test_winner_chooses_next (test_club.Rules.test_winner_chooses_next) ... ok
+test_eight_player_table (test_club.Web.test_eight_player_table) ... Executing <Task pending name='Task-2' coro=<Web.test_eight_player_table() running at /workspace/scratch/4eeaddd546e0/v5/test_club.py:320> cb=[_run_until_complete_cb() at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:181] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/runners.py:100> took 0.307 seconds
+ok
+test_live (test_club.Web.test_live) ... Executing <Task pending name='Task-49' coro=<Web.test_live() running at /workspace/scratch/4eeaddd546e0/v5/test_club.py:322> cb=[_run_until_complete_cb() at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:181] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/runners.py:100> took 0.293 seconds
 ok
 
 ----------------------------------------------------------------------
-Ran 23 tests in 1.008s
+Ran 40 tests in 1.555s
 
 OK
-Render checks passed
+Render checks passed in Hindi and English
+231 screen states checked
+Offline scripted practice: all ten transitions passed

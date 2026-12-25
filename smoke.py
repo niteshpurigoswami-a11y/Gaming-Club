@@ -28,16 +28,17 @@ with sync_playwright() as pw:
         code=a.evaluate('state.room.id')
         b.click('button.violet.wide');b.fill('#code',code);click(b,'join');click(b,'confirmed')
         b.wait_for_selector('[data-a=ready]')
-        click(a,'ready');click(b,'ready')
+        click(a,'ready');b.wait_for_function('state.room.ready.length===1');click(b,'ready')
         a.wait_for_function('state.room.ready.length==2')
         click(a,'start')
         a.wait_for_function("state.room.phase!='lobby'")
         p=pages[int(a.evaluate('state.room.turn')[-1])-1]
         if i:
             p.locator('[data-a=deal]').last.click()
-            a.wait_for_selector('.oval')
+            a.wait_for_selector('.cardsArena')
             click(a,'see')
             a.wait_for_function('state.room.hand.length===2')
+            b.wait_for_function("state.room.seen.includes('player1')")
             a.screenshot(path='/tmp/table.png')
             turn=pages[int(a.evaluate('state.room.turn')[-1])-1]
             click(turn,'show')

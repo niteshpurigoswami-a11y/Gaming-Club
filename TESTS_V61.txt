@@ -1,0 +1,11 @@
+Executing <Task pending name='Task-2' coro=<Web.test_eight_player_table() running at /workspace/scratch/4eeaddd546e0/v61/test_club.py:385> cb=[_run_until_complete_cb() at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:181] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/runners.py:100> took 0.304 seconds
+Executing <Task pending name='Task-49' coro=<Web.test_live() running at /workspace/scratch/4eeaddd546e0/v61/test_club.py:387> cb=[_run_until_complete_cb() at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:181] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/runners.py:100> took 0.296 seconds
+----------------------------------------------------------------------
+Ran 46 tests in 1.594s
+
+OK
+Render checks passed in Hindi and English
+Both orientations, rotated Ludo paths and joker indicators checked
+273 screen states checked
+Offline scripted practice: all ten transitions passed
+Actual browser and iPhone checks: not executed. Chromium executable unavailable in current workspace.

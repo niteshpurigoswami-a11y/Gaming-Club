@@ -1,0 +1,9 @@
+# V6: game-screen refinement
+Based on the supplied gameplay videos as a usability reference. Gaming Club retains its own visual assets and original implementation; no reference app graphics, recordings or branding are included.
+
+- Ludo: rotate the displayed board for each viewer so their color and dice appear at bottom left. Rotation is purely visual: server turn order, positions and rules are unchanged. The viewer's own turn activates their dice; a legal single move is still automatic. Existing piece-to-piece animation follows the rotated board. Finished Classic players receive a rank badge while remaining players continue.
+- Teen Patti: horizontal full-width green table when the device is held sideways; portrait remains supported. Seat layout, pot/chip animation, hand reveal, action buttons and joker markers adapt to the orientation. Resolved hands and winning seats appear on the same table for the existing result interval. Only cards the server explicitly reveals are shown.
+- Server, points-only balance, account logic, stored data schema and settlement rules are unchanged from V5. Virtual points remain free and nonredeemable.
+- For existing V5 deployments: replace the source files with this package (keep deployment environment variables, persistent database, and secrets). No database migration. Back up first if important data exists; redeploy after any active tables finish. Do not upload local databases or credentials.
+- Preview.html is standalone scripted practice, not connected to a server; rotate the device to try the other table orientation. examples/ contains images rendered from the actual SVG renderer and server fixtures, not design mockups.
+- Automated validation includes server/WebSocket tests, mock-DOM renderer tests in both languages and orientations, route rotation consistency, wildcard markers, and scripted practice actions. Final Safari/iPhone touch and multi-device performance require live device testing.

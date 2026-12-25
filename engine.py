@@ -132,6 +132,8 @@ def begin(db,r):
         pieces={u:[-1]*4 for u in p},colors=dict(zip(p,[0,2] if len(p)==2 else range(len(p)))))
     next_dice(r)
     r['proof']=[]
+    r['seatDice']={}
+    r['rolledBy']=''
 
 
 def deal(db,r,mode):
@@ -153,7 +155,11 @@ def showdown(db,r,kind,caller=None):
     win=[u for u in p if scores[u]==max(scores.values())]
     if len(win)>1 and kind=='Show': win.remove(caller)
     if len(win)==1:r['dealer']=win[0]
-    if len(p)>1:r['reveal']={u:r['cards'][u] for u in p}
+    # Side-show comparisons never publish cards while a hand is running.
+    # At a completed hand, publish every dealt hand, including packed players,
+    # except the sole survivor when other players packed.
+    hidden=set(win) if kind=='Last standing' else set()
+    r['reveal']={u:hand for u,hand in r['cards'].items() if u not in hidden}
     fee=r['pot']*(10 if kind=='All in' else 5)//100
     settle(db,r,split(r['pot']-fee,win),win,kind)
 
@@ -168,6 +174,8 @@ def due(r,u):
 def checkfunds(db,r):
     while len(r['active'])>1:
         u=r['turn']
+        # This also applies when another player was automatically packed.
+        if r['blind'][u]>=3 and u not in r['seen']:r['seen'].append(u)
         if db['users'][u]['bal']>=due(r,u): return
         log(r,u+' • Auto pack')
         r['active'].remove(u)
@@ -214,8 +222,6 @@ def cards_action(db,r,u,a,v=None):
             p.remove(loser);log(r,'Side show • '+(target if loser==u else u)+' wins • '+loser+' packs')
         if u not in r['seen']:r['blind'][u]+=1
     r.update(turn=next(x for x in clockwise(r,t) if x in p),deadline=time()+20,offered=False)
-    x=r['turn']
-    if r['blind'][x]>=3 and x not in r['seen']: r['seen'].append(x)
     checkfunds(db,r)
 
 # Ludo. Positions -1 yard, 0..50 track, 51..56 home lane.
@@ -270,6 +276,8 @@ def roll(r):
     require(not r['dice'])
     faces=6
     d=verify_roll(r['secret'],faces)
+    r['rolledBy']=controller(r)
+    r.setdefault('seatDice',{})[r['rolledBy']]=d
     r['proof'].append([r['turn'],faces,d,r['commit'],r['secret']])
     next_dice(r)
     r.update(dice=d,last=d,six=r['six']+1 if d==6 else 0)
@@ -278,6 +286,14 @@ def roll(r):
         log(r,'Three sixes • turn skipped')
         next_ludo(r)
     elif not legal(r):next_ludo(r,d==6)
+
+def player_roll(db,r):
+    roll(r)
+    if not r['dice']:return
+    options=legal(r)
+    # Releasing any of several unused pawns from the yard has the same outcome.
+    if len(options)==1 or all(r['pieces'][owner(r)][i]==-1 for i in options):
+        move(db,r,options[0])
 
 def move(db,r,i):
     require(i in legal(r))
@@ -294,6 +310,7 @@ def move(db,r,i):
         r['finished'].append(u)
     if hit:log(r,u+' • Capture')
     if k==56:log(r,u+' • Home')
+    r['dice']=0
     if not lfinish(db,r):next_ludo(r,d==6 or hit or k==56)
 
 def leaveplay(db,r,u):
@@ -323,8 +340,7 @@ def room_action(db,r,u,a,v=None):
         r['ready']=[]
         return
     if a=='reveal':
-        require(phase=='result' and r['result']['reason']=='Last standing' and u in r['result']['winners'])
-        r['reveal'][u]=r['cards'][u];return
+        require(False,'Card visibility is decided by the round rules')
     if a=='chat':
         r['chat']=(r['chat']+[u+' • '+str(v)[:120]])[-12:];return
     if a=='leave':
@@ -362,7 +378,7 @@ def room_action(db,r,u,a,v=None):
     if not l:return cards_action(db,r,u,a,v)
     require(controller(r)==u,'Not your turn')
     r['miss'][u]=r['auto'][u]=0
-    if a=='roll':roll(r)
+    if a=='roll':player_roll(db,r)
     elif a=='move':move(db,r,int(v))
     else:require(False)
 
