@@ -22,6 +22,8 @@ for(const snap of JSON.parse(fs.readFileSync(0,'utf8'))){
    if(r.phase==='result'){
     for(const html of [h,wide]){
      if((html.match(/data-hand="open"/g)||[]).length!==Object.keys(r.reveal).length)throw Error('missing open cards')
+     for(const ev of Object.values(r.evaluation||{}))if(!html.includes(ev.category))throw Error('missing resolved category')
+     if((html.match(/class="dealCard wildTransform"/g)||[]).length!==Object.values(r.evaluation||{}).reduce((s,e)=>s+e.wild.length,0))throw Error('missing transformed cards')
      if(r.result.reason==='Last standing'&&(html.match(/data-hand="hidden"/g)||[]).length!==1)throw Error('winner card backs')
      if(r.result.reason==='Last standing'&&Object.keys(r.reveal).length!==r.players.length-1)throw Error('packed cards not visible')
     }
@@ -41,7 +43,8 @@ for(const snap of JSON.parse(fs.readFileSync(0,'utf8'))){
     if(!h.includes('data-a="call"'))throw Error('call')
    }
  }
- if(r?.phase==='pick'&&(h.match(/data-a="deal"/g)||[]).length!==6)throw Error('variant selection')
+ if(r?.phase==='joker'&&(h.match(/data-a="chooseJoker"/g)||[]).length!==(r.turn===snap.me?3:0))throw Error('joker selection')
+ if(r?.phase==='pick'&&(h.match(/data-a="deal"/g)||[]).length!==7)throw Error('variant selection')
  if(r?.phase==='result'&&(h.match(/class="payout"/g)||[]).length!==Object.keys(r.paid).length)throw Error('result')
  if(r?.phase==='lobby'&&!h.includes('data-a="ready"'))throw Error('waiting')
  if(!snap.room)for(const page of ['Home','Wallet','Profile','Friends','Ranking','Admin']){

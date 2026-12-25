@@ -1,0 +1,9 @@
+Gaming Club V7 — local verification
+PASS python -m unittest -q: 52 backend/engine integration tests, including WebSocket requests.
+PASS python ui_fixture.py: 316 sample server states in Hindi and English, both card orientations; result visibility, exact joker transforms, turn controls and rotated Ludo paths.
+PASS node test_preview.cjs: 10 practice paths and all 3 Choice Joker options.
+PASS exhaustive 22,100 classic three-card category combinations.
+PASS deterministic optimal joker hand witnesses checked against brute-force rankings.
+PASS 8-player table, privacy of side show and pack winner, 250x limit, choice timeout and selector leaving, tip accounting and third-six guard.
+PASS renderer examples regenerated from game code. Visual review of table, show result, Ludo board and selected table joker.
+Not run: real iPhone, production Railway/Postgres/Telegram, independent security audit, true browser-device integration.

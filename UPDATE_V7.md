@@ -1,0 +1,14 @@
+# Gaming Club V7 — single upgrade from V6.1
+## What's new
+- Seven variants on the same table: Classic, Muflis, AK47, Low Joker, High Joker, 2 Card, Choice Joker. Prior variant-selection logic remains; the winner chooses. Choice Joker adds a pre-deal public random reference card and a choice of three adjacent ranks by the next eligible clockwise player. 15-second fallback selects the reference rank. All matching cards are wild.
+- At Show / All In / Auto Show, the server records original and optimal resolved hands (with actual ranks and suits), hand categories, joker positions, active eligibility and the comparison. The table exposes the winning and packed cards as specified, including the original-to-resolved markers. Expand the hand review for detail; the history retains the public result. A sole surviving winner never shows their cards.
+- New original adult illustrated dealer, CSS shuffle/deal motion, optional free-point tips in the Teen Patti lobby or result, and admin reporting. Minimum tip is one point; the player's and admin's ledger entries share a reference. Tips do not change the pot, deductions or outcome.
+- Refined game tables, dice, Ludo board frame, result cards and choice buttons. Third consecutive six is prevented: after two sixes the next die is uniform from 1–5.
+- The existing V6.1 room selection, classic and team mechanics, account/Telegram setup and points rules (including the implemented payout shares) are retained. Review RULES.md before play.
+## Upgrade
+1. Pause new matches and let active rounds settle. Export a private backup of the database if you have data to preserve. Restart cancels unfinished paid-in rounds with the existing refund rules.
+2. Extract this ZIP. Replace the existing GitHub branch's project files with these, including .dockerignore and .gitignore, keeping them at repository root. Do not upload a database, environment file or token.
+3. Keep the same Railway service, database connection and existing variables. Deploy the selected branch. Existing accounts and ledgers are retained; there is no external payment interface or cash settlement.
+4. Check /health. Log in with existing credentials and test on two separate accounts. Try Choice Joker, a regular Show, a pack win and a 1-point tip. Verify admin tip reporting. Open Ludo and check classic and team rooms. Review the readiness checklist in README.md.
+## Validation
+See TESTS_V7.txt. Preview.html is a self-contained scripted practice of real rendering functions with sample game states, not a network multiplayer session. examples/ contains rendered game surfaces, not mockups or physical phone screenshots. An actual iPhone, Railway/PostgreSQL deployment, Telegram delivery and full browser/device rendering have not been tested in this release. This is a private free-virtual-points playtest build, not a certified production service. No commercial game artwork is copied.

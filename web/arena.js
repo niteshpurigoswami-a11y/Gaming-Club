@@ -37,7 +37,7 @@ function pawn(i,j,on){
 const boardTurn=(r,u)=>(3-(r.colors[u]??3)+4)%4
 function board3(r,u){
  const turn=boardTurn(r,u)
- let out=rnd(-8,-3,376,377,16,'#02091e')+rnd(-8,-8,376,377,16,'url(#goldmetal)','#fed97a',1.5)+rnd(-4,-4,368,368,13,'#212c52','#754616',1.5)+rnd(0,0,360,360,9,'white')
+ let out=rnd(-8,-3,376,377,16,'#02091e')+rnd(-8,-8,376,377,16,'url(#navy)','#83a9db',2)+rnd(-4,-4,368,368,13,'#172b50','#bdd0ee',1.3)+rnd(0,0,360,360,9,'white')
  for(let i=0;i<4;i++){
   let lane=''
   base.forEach(([x,y],j)=>{
@@ -77,7 +77,7 @@ function board3(r,u){
  return group(15,71,out)
 }
 function playLudo(r,u){
- let out=svgStart(602,'ludoArena')+`<defs><pattern id="quilt" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 8L8 0L16 8L8 16Z" fill="none" stroke="#acdfff" opacity=".075"/></pattern></defs>`+rnd(0,0,390,602,25,'url(#lapis)')+rnd(0,0,390,602,25,'url(#quilt)')
+ let out=svgStart(602,'ludoArena')+`<defs><pattern id="quilt" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 8L8 0L16 8L8 16Z" fill="none" stroke="#acdfff" opacity=".075"/></pattern></defs>`+rnd(0,0,390,602,25,'url(#navy)')+rnd(0,0,390,602,25,'url(#quilt)')
  const mine=r.control===u, turn=boardTurn(r,u)
  for(let i=0;i<4;i++){
   const name=r.players.find(x=>r.colors[x]===i)
@@ -113,21 +113,40 @@ function chip(x,y,color,n=3){
  for(let j=0;j<n;j++)s+=`<ellipse cx="${x}" cy="${y-j*4}" rx="15" ry="6.5" fill="${color}" stroke="#2d100f"/><ellipse cx="${x}" cy="${y-j*4-1}" rx="13" ry="5" stroke="white" fill="none" stroke-width="2.4" stroke-dasharray="4 5"/>`
  return s
 }
-function card3(c,x,y,a,z=1,wild=false){
+function card3(c,x,y,a,z=1,wild=false,original=null){
  const red=/[♥♦]/.test(c),color=red?'#cc1939':'#151a2f'
  let items=rnd(-30,-37,60,82,7,'#011a1570')+rnd(-28,-39,56,81,6,'#031c1b')+rnd(-28,-41,56,80,6,c?'url(#white)':'#98203b','#fff',1.3)
  if(!c)items+=rnd(-24,-37,48,72,4,'url(#woven)','#ffd786')+txt(0,6,'♛',23,'#ffe297')
  else if(c==='★')items+=txt(0,2,'★',27,'#c1790b')+txt(0,21,'JOKER',10,color)
  else items+=txt(-16,-21,c[0]==='T'?'10':c[0],18,color)+txt(-16,-7,c[1],14,color)+txt(2,13,c[1],30,color)+txt(16,32,c[0]==='T'?'10':c[0],15,color)
  if(wild&&c!=='★')items+=rnd(-28,-41,56,80,6,'none','#ecaf37',2.6)+dot(21,-34,8,'#ecaf37')+txt(21,-30,'★',11,'#3c2204')
- return group(x,y,`<g transform="rotate(${a}) scale(${z})"><g class="dealCard">${items}</g></g>`)
+ if(original&&wild){
+  const from=original==='★'?'★':original.replace('T','10')
+  const to=c.replace('T','10')
+  items+=rnd(-25,24,50,17,5,'#5d3912','#ffe394',1)+txt(0,37,from+'→'+to,10,'#fff5c7')
+ }
+ let before=''
+ if(original&&wild){
+  const oc=/[♥♦]/.test(original)?'#cc1939':'#151a2f'
+  before='<g class="jokerBefore" opacity="0">'+rnd(-28,-41,56,80,6,'url(#white)','#ffcf60',3)+(original==='★'?txt(0,7,'★',31,'#b87d12'):txt(-15,-17,original[0]==='T'?'10':original[0],17,oc)+txt(0,12,original[1],30,oc))+txt(0,32,'JOKER',11,'#ad7615')+'</g>'
+ }
+ return group(x,y,`<g transform="rotate(${a}) scale(${z})"><g class="dealCard${original&&wild?' wildTransform':''}">${items}</g>${before}</g>`)
 }
-const feltArt='felt.webp'
+const feltArt='felt.webp',dealerArt='dealer.webp'
+function dealerAvatar(r,u,x,y,size=96){
+ const allowed=u!=='admin'&&['result','lobby'].includes(r.phase)
+ const thanks=r.tipEvent&&r.tipEvent.by===u
+ const label=thanks?tr('Thank you!','धन्यवाद!'):tr('DEALER','डीलर')
+ return group(x,y,`<g class="dealerCharacter"><ellipse cx="0" cy="${size*.34}" rx="${size*.47}" ry="${size*.16}" fill="#0008"/><image xlink:href="${dealerArt}" x="${-size/2}" y="${-size/2}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet"/></g>`+
+ rnd(-37,size*.37,74,19,9,'#102a24','#cfb36c',.8)+txt(0,size*.37+13,label,10,'#ffe49a')+
+ (allowed?group(size<90?size*.90:0,size<90?size*.16:size*.37+34,rnd(-31,-9,62,23,10,'url(#goldmetal)','#fff0ad')+txt(0,6,'TIP  +',11,'#301b08'),tap('sheet','tip','Tip dealer')):''))
+}
 const landscapeCards=()=>typeof window!=='undefined'&&!!window.matchMedia?.('(orientation: landscape)').matches
-function isWild(hand,c,mode){
+function isWild(hand,c,mode,joker=null){
  if(c==='★')return true
  if(!c)return false
  if(mode==='AK47')return 'AK47'.includes(c[0])
+ if(mode==='Choice Joker')return c[0]===joker
  if(mode!=='Low Joker'&&mode!=='High Joker'&&mode!=='Low High')return false
  const ranks='23456789TJQKA',values=hand.filter(v=>v&&v!=='★').map(v=>ranks.indexOf(v[0]))
  const rank=ranks.indexOf(c[0])
@@ -142,39 +161,46 @@ function playCards(r,u,wide=landscapeCards()){
  <g clip-path="url(#feltEdge)">${wide?`<image xlink:href="${feltArt}" width="${H}" height="${W}" transform="translate(${W} 0) rotate(90)" preserveAspectRatio="none"/>`:`<image xlink:href="${feltArt}" width="${W}" height="${H}" preserveAspectRatio="none"/>`}</g>`
  const start=Math.max(0,r.players.indexOf(u))
  const arr=r.players.slice(start).concat(r.players.slice(0,start))
- const positions=wide?[[C-91,285],[101,265],[55,172],[101,80],[C,53],[619,80],[665,172],[619,265]]:[[195,458],[65,390],[46,246],[76,111],[195,53],[314,111],[344,246],[325,390]]
+ const positions=wide?[[C-91,277],[101,265],[55,172],[101,80],[C,53],[619,80],[665,172],[619,265]]:[[195,458],[65,390],[46,246],[76,111],[195,53],[314,111],[344,246],[325,390]]
  const places={2:[0,4],3:[0,3,5],4:[0,2,4,6],5:[0,2,3,5,6],6:[0,1,3,4,5,7],7:[0,1,2,3,5,6,7],8:[0,1,2,3,4,5,6,7]}
  arr.forEach((x,i)=>{
   const idx=places[arr.length][i], [cx,cy]=positions[idx],live=r.active.includes(x),on=result?winners.includes(x):x===r.turn, reveal=r.reveal?.[x]
+  const ev=result?r.evaluation?.[x]:null
   const status=result&&on?tr('WINNER','विजेता'):live?(r.seen.includes(x)?tr('Seen','सीन'):tr('Blind','ब्लाइंड')):tr('Pack','पैक')
   let s=(on?dot(0,-10,30,'#fff7a74d','#fbe167',2):'')+face(x,0,-10,23,'url(#goldmetal)',on&&!result)
   if(x!==u&&live&&!result)s+=card3('',-30,-8,-16,.27)+card3('',-23,-8,-4,.27)
   const hiddenWinner=result&&on&&r.result.reason==='Last standing'
   if(result&&(reveal||hiddenWinner)){
-   const cards=hiddenWinner?['','','']:r.mode==='2 Card'?[...reveal,'★']:reveal
-   s+=cards.map((c,j)=>card3(c,(j-(cards.length-1)/2)*24,-10,(j-1)*9,.52,isWild(cards,c,r.mode))).join('')
+   const original=hiddenWinner?['','','']:r.mode==='2 Card'?[...reveal,'★']:reveal
+   const cards=ev?.resolved||original
+   s+=cards.map((c,j)=>card3(c,(j-(cards.length-1)/2)*24,-10,(j-1)*9,.52,ev?ev.wild.includes(j):isWild(cards,c,r.mode,r.jokerRank),ev?.wild.includes(j)?ev.original[j]:null)).join('')
   }
-  s+=rnd(-43,12,86,34,10,'#130c13')+rnd(-43,10,86,34,10,'url(#obsidian)',on?'#fff66b':'#ddae5a',on?2:1)+txt(0,24,short(x,9),11.5,on?'#fff688':'white')+txt(0,37,result?'◆ '+pts(r.result.awards[x]||0):'◆ '+pts(r.balances?.[x]||0),10,'#ffdc80')
+  s+=rnd(-45,12,90,ev?41:34,10,'#130c13')+rnd(-45,10,90,ev?41:34,10,'url(#obsidian)',on?'#fff66b':'#ddae5a',on?2:1)+txt(0,23,short(x,9),11.5,on?'#fff688':'white')+
+  (ev?txt(0,35,ev.category,10,on?'#ffe894':'#e0efe5'):'')+txt(0,ev?47:37,result?'◆ '+pts(r.result.awards[x]||0):'◆ '+pts(r.balances?.[x]||0),10,'#ffdc80')
   s+=rnd(-32,-49,64,15,7,on?'#ffe176':'#042721','#a5b885',.5)+txt(0,-38,status,10,on?'#362300':'#e7ffe1')
   if(x===r.dealer&&!result)s+=dot(23,-26,10,'#fff5cd','#cba44b')+txt(23,-22,'D',12,'#54330d')
   out+=group(cx,cy,s,`class="chair" data-seat="${x}" data-hand="${result&&reveal?'open':hiddenWinner?'hidden':'none'}" opacity="${live||on||reveal?1:.6}"`)
  })
- const py=wide?143:184, hx=wide?C+65:C,hy=wide?255:317
- out+=txt(C,wide?108:116,'◆  '+r.mode.toUpperCase()+'  ◆',12,'#fbe2a0')
- if(!wide)out+=txt(C,132,'G A M I N G   C L U B',8,'#a3ceb1')
+ const py=wide?(result?151:143):220, hx=wide?C+65:C,hy=wide?255:348
+ out+=txt(C,wide?(result?119:108):116,'◆  '+r.mode.toUpperCase()+'  ◆',12,'#fbe2a0')
+ out+=dealerAvatar(r,u,wide?C+141:C,wide?108:151,wide?92:84)
+ if(r.mode==='Choice Joker'&&r.jokerRank){
+  const jx=wide?C-149:109,jy=wide?113:195
+  out+=group(jx,jy,rnd(-45,-17,90,34,12,'#251b20','#ffdc89')+txt(0,-2,'TABLE JOKER',9,'#ffda7b')+txt(0,12,r.jokerRank==='T'?'10':r.jokerRank,15,'white'))
+ }
  out+=group(C,py,chip(-24,0,'#b82038')+chip(24,0,'#2068e1',4)+chip(0,6,'#eaa311',6),'id="potChips"')
  out+=rnd(C-73,py+16,146,41,20,'url(#goldmetal)')+rnd(C-71,py+18,142,37,18,'#002319','#a6bc68')+txt(C,py+43,'◆ '+pts(r.pot),r.pot>9999999?14:20,'#fff1a4')+txt(C,py+72,'MAX  '+pts(r.fee*250),11,'#c1e5c5')
  if(result){
-   out+=txt(C,wide?233:326,winners.length===1?short(winners[0],15)+' '+tr('wins!','जीते!'):tr('Hand complete','राउंड पूरा हुआ'),20,'#ffe392')
-   if(r.result.reason==='Last standing'&&!wide)out+=txt(C,350,tr('Winner’s cards stay hidden','विजेता के पत्ते बंद रहेंगे'),12,'#d4e5d3')
+   out+=txt(C,wide?233:356,winners.length===1?(winners[0]===u?tr('You win!','आप जीते!'):short(winners[0],15)+' '+tr('wins!','जीते!')):tr('Hand complete','राउंड पूरा हुआ'),20,'#ffe392')
+   if(r.result.reason==='Last standing'&&!wide)out+=txt(C,381,tr('Winner’s cards stay hidden','विजेता के पत्ते बंद रहेंगे'),12,'#d4e5d3')
  }else if(active){
   const hand=seen?[...r.hand]:['','','']
   if(seen&&r.mode==='2 Card')hand.push('★')
   const peek=!seen&&!r.offer, spacing=wide?43:51,scale=wide?.80:1.08
-  let cards=hand.map((c,i)=>card3(c,hx+(i-1)*spacing,hy+(i===1?0:8),(i-1)*10,scale,isWild(hand,c,r.mode))).join('')
+  let cards=hand.map((c,i)=>card3(c,hx+(i-1)*spacing,hy+(i===1?0:8),(i-1)*10,scale,isWild(hand,c,r.mode,r.jokerRank))).join('')
   if(peek)cards+=rnd(hx-59,hy-16,118,35,17,'url(#goldmetal)','#fff6c1',1.4)+txt(hx,hy+7,tr('SEE CARDS','पत्ते देखें'),15,'#3c1609')
   out+='<g '+(peek?tap('see',null,tr('See cards','पत्ते देखें')):'')+'>'+cards+'</g>'
-  const sx=wide?C-128:C,sy=wide?210:377
+  const sx=wide?C-128:C,sy=wide?196:402
   out+=rnd(sx-84,sy,168,25,12,'#001c18aa','#e2c573',.6)+txt(sx,sy+17,r.offer?tr('All in offer','ऑल इन ऑफ़र'):mine?tr('Your turn','आपकी बारी'):short(r.turn,9)+' • '+tr('playing','चाल'),13,'#fff2ad')
  }else out+=txt(C,wide?225:324,r.players.includes(u)?tr('Packed • watching','पैक • देख रहे हैं'):tr('Joining next hand','अगले राउंड में खेलेंगे'),15)
  let controls=''

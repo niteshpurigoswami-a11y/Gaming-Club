@@ -19,3 +19,8 @@ select(2);click('call');assert.equal(run('state.room.pot'),18000)
 select(2);click('see');click('call');assert.equal(run('state.room.pot'),20000)
 select(2);click('pack');assert.equal(run('state.room.active.includes(state.me)'),false)
 console.log('Offline scripted practice: all ten transitions passed')
+
+for(const [rank,index] of [['9',17],['T',18],['J',19]]){
+ select(16);assert.equal(run('state.room.phase'),'joker');click('chooseJoker',rank);assert.equal(run('state.room.jokerRank'),rank);assert.equal(run('step'),index)
+}
+console.log('All three Choice Joker options validated in offline practice')
