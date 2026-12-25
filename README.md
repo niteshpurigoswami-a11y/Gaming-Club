@@ -1,5 +1,5 @@
-# Gaming Club V7 • private playtest build
-**V7 upgrade: see UPDATE_V7.md. V6.1 card-visibility rule: see UPDATE_V61.md. Existing V5 installation? See UPDATE_V6.md. Existing V2–V4? Read UPDATE_V5.md first.**
+# Gaming Club V8 • private playtest build
+**Start with UPDATE_V8.md for the consolidated upgrade and Telegram setup. V7 upgrade: see UPDATE_V7.md. V6.1 card-visibility rule: see UPDATE_V61.md. Existing V5 installation? See UPDATE_V6.md. Existing V2–V4? Read UPDATE_V5.md first.**
 
 Ludo and Teen Patti with friends. Free virtual points only. No deposits, UPI, payment screenshots, exchange, transfers, cash prizes or withdrawals. Club deductions are an internal statistic. This is original game code and UI. It uses familiar tabletop mechanics.
 

@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from aiohttp import web, ClientSession, WSMsgType
 from engine import *
+import admin_menu
 
 env=os.getenv
 TOKEN=env('BOT_TOKEN','')
@@ -13,14 +14,19 @@ URL=env('APP_URL','').rstrip('/')
 clients={}
 limits=defaultdict(list)
 db={}
-def password(s,salt=None):
-    require(isinstance(s,str) and 10<=len(s)<=128,'Password must have 10–128 characters')
+def password(s,salt=None,temporary=False):
+    require(isinstance(s,str) and (8 if temporary else 10)<=len(s)<=128,'Password must have 10–128 characters')
     salt=salt or token_hex(16)
     return salt+':'+hashlib.scrypt(s.encode(),salt=salt.encode(),n=16384,r=8,p=1).hex()
 
+def temporary_password(length=8):
+    while True:
+        candidate=''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789') for _ in range(length))
+        if any(c.isdigit() for c in candidate) and any(c.isalpha() for c in candidate):return candidate
+
 def create(u,p,tg='',temp=True,bal=0):
     require(re.fullmatch('[a-z][a-z0-9_]{2,19}',u) and u not in db['users'],'Choose a different login')
-    db['users'][u]=dict(hash=password(p),tg=tg,temp=temp,bal=0,session='',expiry=0,blocked=False,friends=[],incoming=[])
+    db['users'][u]=dict(hash=password(p,temporary=temp),tg=tg,temp=temp,bal=0,session='',expiry=0,blocked=False,friends=[],incoming=[])
     if bal:record(db,u,bal,'Demo')
 
 def apply_admin_recovery():
@@ -46,7 +52,13 @@ def setup():
     if pg:
         import psycopg
         con=psycopg.connect(pg,autocommit=True)
-        require(con.execute('select pg_try_advisory_lock(719124)').fetchone()[0],'Already running')
+        import time as clock
+        for attempt in range(15):
+            if con.execute('select pg_try_advisory_lock(719124)').fetchone()[0]:break
+            clock.sleep(1)
+        else:
+            con.close()
+            raise ValueError('Already running: ensure one replica and stop old deployment before retrying')
     else:con=sqlite3.connect(env('CLUB_DB','club.db'))
     con.execute('CREATE TABLE IF NOT EXISTS club (id INTEGER PRIMARY KEY, body TEXT NOT NULL)')
     row=con.execute('SELECT body FROM club WHERE id=1').fetchone()
@@ -61,6 +73,8 @@ def setup():
                 continue
             if r['phase'] in ('pick','joker'):r.update(phase='lobby',turn='',jokerCard=None,jokerOptions=[],jokerRank=None)
             r['deadline']=0
+        if ADMIN and not db['users']['admin'].get('tg') and not any(p.get('tg')==ADMIN for k,p in db['users'].items() if k!='admin'):
+            db['users']['admin']['tg']=ADMIN
         recovered=apply_admin_recovery()
         save()
         if recovered:print('Admin password reset completed; remove recovery variables.',flush=True)
@@ -68,6 +82,7 @@ def setup():
         demo=env('DEMO')=='1'
         if demo:require(env('HOST','127.0.0.1')=='127.0.0.1' and not pg and not TOKEN)
         db=dict(users={},rooms={},matches=[],ledger=[],commission=0,requests={},maintenance=False,offset=0,demo=demo,audit=[])
+        if not demo:require(len(env('ADMIN_PASSWORD',''))>=10,'Initial admin password must have at least 10 characters')
         create('admin','local-only-demo' if demo else env('ADMIN_PASSWORD'),ADMIN,not demo)
         if demo:
             for i in range(1,9):create('player'+str(i),'local-only-demo','',False,10000_00)
@@ -127,10 +142,13 @@ def snapshot(u):
     if u=='admin':
         tips=[e for e in db['ledger'] if e['why']=='Dealer tip received']
         donors={e['ref']:e['u'] for e in db['ledger'] if e['why']=='Dealer tip'}
-        z['admin']=dict(dealerTips=sum(e['delta'] for e in tips),tipHistory=[dict(u=donors.get(e['ref'],'Member'),n=e['delta'],at=e['at'],ref=e['ref']) for e in tips[-50:]],reviews=reviews(),users={k:[v['bal'],v['blocked']] for k,v in db['users'].items()},commission=db['commission'],
+        z['admin']=dict(playerStatus={k:('Playing' if room(k) and room(k)['phase']=='play' else 'Online' if k in clients else 'Offline') for k in db['users']},totalPoints=sum(p['bal'] for p in db['users'].values()),gamesToday=sum(m['at']>time()-86400 for m in db['matches']),commissionByGame={g:sum(m['admin'] for m in db['matches'] if m.get('game')==g) for g in ('Ludo','Teen Patti')},dealerTips=sum(e['delta'] for e in tips),tipHistory=[dict(u=donors.get(e['ref'],'Member'),n=e['delta'],at=e['at'],ref=e['ref']) for e in tips[-50:]],reviews=reviews(),users={k:[v['bal'],v['blocked']] for k,v in db['users'].items()},commission=db['commission'],
              rooms=[[j['id'],j['game'],j['phase'],len(j['seats'])] for j in db['rooms'].values()],
              requests={k:q for k,q in db['requests'].items() if not q.get('status')},report=report(),audit=db['audit'][-20:])
     return z
+
+def approval_message(text,key):
+    return admin_menu.Menu(text,[[('ALLOW','/approve '+key),('DENY','/reject '+key)]])
 
 def request_points(u,n):
     require(n>=10000,'Minimum 100 points')
@@ -146,7 +164,7 @@ def approve(k,reject=False,edit=None):
     u=q['user']
     if 'tg' in q:
         if reject:return q['tg'],'Registration declined'
-        temp=secrets.token_urlsafe(12)
+        temp=temporary_password()
         create(u,temp,q['tg'])
         return q['tg'],credentials(u,temp)
     if not reject:
@@ -156,17 +174,21 @@ def approve(k,reject=False,edit=None):
 
 def credentials(u,p):return f'Gaming Club\n{URL}\nLogin {u}\nTemporary password {p}\nChange on first login.'
 def reset(u):
-    temp=secrets.token_urlsafe(12)
+    temp=temporary_password(12 if u=='admin' else 8)
     p=db['users'][u]
-    p.update(session='',temp=True,hash=password(temp))
+    p.update(session='',expiry=0,temp=True,hash=password(temp,temporary=True))
     return credentials(u,temp)
 
 def manage(a,v):
     db['audit'].append([int(time()),a,str(v)[:100]])
+    if a=='forceLogout':
+        require(v!='admin' and v in db['users'],'Choose member')
+        db['users'][v].update(session='',expiry=0)
+        return '', 'Member logged out'
     if a in ('approve','reject'):return approve(v[0],a=='reject',v[1])
     if a=='pause':db['maintenance']=not db['maintenance']
     elif a=='createUser':
-        temp=secrets.token_urlsafe(12);create(v,temp);return '',credentials(v,temp)
+        temp=temporary_password();create(v,temp);return '',credentials(v,temp)
     elif a=='reset':return '',reset(v)
     elif a=='block':
         require(v!='admin' and not room(v),'Player must leave first')
@@ -174,13 +196,13 @@ def manage(a,v):
     elif a=='refund':
         r=db['rooms'][v];require(r['phase']=='play');cancel(db,r,True)
     elif a=='adjust':
-        u,n=v;require(not room(u),'Wait for player to leave')
+        u,n=v;require(u in db['users'],'Unknown player')
         delta=-amount(str(n)[1:],0.01) if str(n).startswith('-') else amount(n,100)
         record(db,u,delta,'Admin adjustment')
         return db['users'][u]['tg'],'Balance '+str(db['users'][u]['bal']/100)
     elif a=='reverse':
         e=next(x for x in db['ledger'] if x['id']==v)
-        require(e['why'] in ('Free points','Admin adjustment') and not room(e['u']) and not any(x['ref']==v for x in db['ledger']))
+        require(e['why'] in ('Free points','Admin adjustment') and not any(x['ref']==v for x in db['ledger']))
         record(db,e['u'],-e['delta'],'Reversal',v)
     else:require(False)
 
@@ -194,13 +216,13 @@ def action(u,d):
         require(type(v) is int and 0<=v<9)
         p['avatar']=v
         return
-    if a=='logout':p['session']='';return
+    if a=='logout':p.update(session='',expiry=0);return
     if a=='admin':
         require(u=='admin')
         return manage(*v)
     if a=='request':
         k=request_points(u,amount(v,100))
-        return ADMIN,f'{u} • {v} free points /approve {k} or /reject {k}'
+        return ADMIN,approval_message(f'{u} • {v} free points',k)
     if a=='friend':
         require(v!=u and v in db['users'])
         q=db['users'][v]
@@ -244,7 +266,7 @@ def advance():
 async def broadcast():
     for u,(ws,sid) in list(clients.items()):
         try:
-            if not valid(u,sid):await ws.close()
+            if not valid(u,sid):await ws.close(code=4001)
             else:await ws.send_json(snapshot(u))
         except ConnectionError:pass
 
@@ -261,7 +283,7 @@ async def login(req):
         d=await req.json();u=d['u'].strip().lower()
         throttle('login'+str(req.remote)+u)
         p=db['users'][u]
-        require(not p['blocked'] and hmac.compare_digest(p['hash'],password(d['p'],p['hash'].split(':')[0])))
+        require(not p['blocked'] and hmac.compare_digest(p['hash'],password(d['p'],p['hash'].split(':')[0],temporary=p['temp'])))
         sid=token_hex(32)
         tx(p.update,session_dict(sid))
         out=web.json_response({'ok':True})
@@ -269,6 +291,22 @@ async def login(req):
         return out
     except Exception:raise web.HTTPUnauthorized()
 def session_dict(sid):return dict(session=hashlib.sha256(sid.encode()).hexdigest(),expiry=time()+604800)
+
+async def session_status(req):
+    u,_,sid=req.cookies.get('club','').partition('.')
+    return web.json_response({'ok':bool(valid(u,sid))},status=200 if valid(u,sid) else 401,
+                             headers={'Cache-Control':'no-store'})
+
+async def logout(req):
+    origin(req)
+    u,_,sid=req.cookies.get('club','').partition('.')
+    if valid(u,sid):
+        tx(lambda:db['users'][u].update(session='',expiry=0))
+        await broadcast()
+    response=web.json_response({'ok':True},headers={'Cache-Control':'no-store'})
+    response.del_cookie('club',path='/')
+    return response
+
 
 async def socket(req):
     origin(req)
@@ -323,16 +361,20 @@ async def send(dest,text):
     if TOKEN and dest:
         try:
             opts={}
-            match=re.search(r'/approve ([0-9a-f]+)',text)
-            if match:
-                opts['reply_markup']={'inline_keyboard':[[{'text':a.title(),'callback_data':'/'+a+' '+match[1]} for a in ('approve','reject')]]}
+            if getattr(text,'keyboard',None):opts['reply_markup']=text.keyboard
             await telegram('sendMessage',chat_id=dest,text=text[:4000],**opts)
         except Exception:print('Telegram delivery failed. Use reset if needed.')
 
 def bot(dest,text):
-    cmd,*args=text.strip().split()
+    words=text.strip().split()
+    if not words:return dest,'Use /start'
+    cmd,*args=words
+    if cmd=='/whoami':return dest,'Your private Telegram chat ID: '+dest
+    if not ADMIN:return dest,'Bot setup pending. Owner: use /whoami and configure ADMIN_TELEGRAM_ID.'
     u=next((u for u,p in db['users'].items() if p['tg']==dest),None)
     if dest==ADMIN:
+        handled=admin_menu.handle(db,clients,room,manage,amount,require,dest,text,URL)
+        if handled:return handled
         if cmd in ('/approve','/reject'):return manage(cmd[1:],[args[0],args[1] if len(args)>1 else None])
         if cmd=='/requests':return dest,str({k:q for k,q in db['requests'].items() if not q.get('status')})
         if cmd=='/broadcast':
@@ -348,26 +390,33 @@ def bot(dest,text):
             require(not args[1].startswith('-'))
             manage('adjust',[args[0],('-' if cmd=='/removepoints' else '')+args[1]])
             return dest,'Updated'
+        if cmd=='/balance' and args:
+            u=args[0];require(u in db['users'],'Unknown player')
+            return dest,f'{u}: {db["users"][u]["bal"]/100:g} free points'
         if cmd=='/users':return dest,', '.join(db['users'])
         if cmd=='/livegames':return dest,str(list(db['rooms']))
         if cmd in ('/admin','/report','/health'):return dest,report()+'\n'+report(7)+'\n'+report(30)+'\n'+URL
-        if cmd=='/resetpassword' and args:return dest,reset(args[0])
+        if cmd=='/resetpassword' and args:return dest,manage('reset',args[0])[1]
     if cmd=='/rules':return dest,'Free play only. Ludo starts at 50. Teen Patti starts at 20, three blinds, seen twice boot, no raise, cap 250x. '+URL
+    if u=='admin' and dest!=ADMIN:return dest,'Admin access is limited to the configured owner.'
     if cmd=='/start' and not u:
         name='p'+dest
         require(not any(q.get('tg')==dest and not q.get('status') for q in db['requests'].values()))
         k=token_hex(5)
         db['requests'][k]={'user':name,'tg':dest}
-        return ADMIN,f'Registration {name} • /approve {k} or /reject {k}'
+        return ADMIN,approval_message(f'Registration {name}',k)
     require(u and not db['users'][u]['blocked'],'Send /start')
+    if cmd=='/requestmenu':return dest,admin_menu.Menu('Request free points (minimum 100)',[[('100 points','/points 100'),('500 points','/points 500')],[('1000 points','/points 1000')]])
+    if cmd=='/balance':return dest,f'Balance: {db["users"][u]["bal"]/100:g} free points'
+    if cmd=='/play':return dest,URL
     if cmd=='/points':
         k=request_points(u,amount(args[0],100))
-        return ADMIN,f'{u} requests {args[0]} free pts • /approve {k} or /reject {k}'
+        return ADMIN,approval_message(f'{u} requests {args[0]} free pts',k)
     if cmd=='/history':return dest,str(snapshot(u).get('ledger',[])[-5:])
     if cmd=='/resetpassword':return dest,reset(u)
     if cmd=='/support':return ADMIN,u+' • '+' '.join(args)
     if cmd=='/invite' and room(u):return dest,URL+' Room '+room(u)['id']
-    return dest,f"Gaming Club • {u}\n{URL}\n{db['users'][u]['bal']/100:g} free pts\n/play /balance /points 100 /history /invite /resetpassword /support"
+    return dest,admin_menu.member_menu(URL)
 
 async def poll():
     while True:
@@ -378,11 +427,13 @@ async def poll():
                 msg=ev.get('message',cb.get('message',{}))
                 if msg.get('chat',{}).get('type')!='private':continue
                 sender=str(msg['chat']['id'])
+                if cb and str(cb.get('from',{}).get('id'))!=sender:continue
                 try:
                     if cb:await telegram('answerCallbackQuery',callback_query_id=cb['id'])
                     throttle('tg'+sender,20,60)
                     dest,body=tx(bot,sender,cb.get('data',msg.get('text','')))
                     await send(dest,body)
+                    if getattr(body,'notify',None):await send(*body.notify)
                     if sender!=dest:await send(sender,'Processed • '+body.splitlines()[0] if sender==ADMIN else 'Sent for review')
                     await broadcast()
                 except Exception:await send(sender,'Check command, account or pending request')
@@ -417,7 +468,7 @@ async def lifecycle(app):
     setup()
     async with ClientSession() as http:
         tasks=[asyncio.create_task(worker())]
-        if TOKEN and ADMIN:tasks.append(asyncio.create_task(poll()))
+        if TOKEN:tasks.append(asyncio.create_task(poll()))
         yield
         for task in tasks:task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
@@ -430,5 +481,5 @@ async def static(req):
 async def health(req):return web.Response(text='ok')
 app=web.Application(client_max_size=32768)
 app.cleanup_ctx.append(lifecycle)
-app.add_routes([web.post('/login',login),web.get('/ws',socket),web.get('/health',health),web.get('/{asset:[a-zA-Z0-9.-]*}',static)])
+app.add_routes([web.post('/login',login),web.post('/logout',logout),web.get('/session',session_status),web.get('/ws',socket),web.get('/health',health),web.get('/{asset:[a-zA-Z0-9.-]*}',static)])
 if __name__=='__main__':web.run_app(app,host=env('HOST','127.0.0.1'),port=int(env('PORT',8080)))

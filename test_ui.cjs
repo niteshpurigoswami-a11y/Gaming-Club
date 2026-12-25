@@ -4,7 +4,7 @@ const vm=require('node:vm'), fs=require('node:fs')
 const elements={}
 const context=vm.createContext({
   document:{body:{},getElementById:id=>elements[id]??={querySelectorAll:()=>[],value:''}},
-  location:{protocol:'http:',host:'localhost'},WebSocket:class{},navigator:{},localStorage:{},setInterval:()=>{}
+  location:{protocol:'http:',host:'localhost'},WebSocket:class{},navigator:{},localStorage:{},setInterval:()=>{},clearTimeout:()=>{},setTimeout:()=>{}
 })
 for(const file of ['arena','club','voice'])vm.runInContext(fs.readFileSync('web/'+file+'.js','utf8'),context)
 for(const snap of JSON.parse(fs.readFileSync(0,'utf8'))){
