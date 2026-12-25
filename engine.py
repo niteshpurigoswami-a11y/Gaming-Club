@@ -25,8 +25,9 @@ def verify_roll(seed,faces):
 
 rng = SystemRandom()
 MODES = ['Classic','Team Up']
-VARIANTS = ['Classic','Muflis','AK47','Low Joker','High Joker','2 Card']
-DECK = [r+s for r in '23456789TJQKA' for s in '♠♥♦♣']
+VARIANTS = ['Classic','Muflis','AK47','Low Joker','High Joker','2 Card','Choice Joker']
+RANKS='23456789TJQKA'
+DECK = [r+s for r in RANKS for s in '♠♥♦♣']
 SAFE = {0,8,13,21,26,34,39,47}
 def require(ok, why='Invalid action'):
     if not ok: raise ValueError(why)
@@ -48,17 +49,45 @@ def rank(hand):
     if a==b or b==c: return (2,b,c if a==b else a)
     return (1,a,b,c)
 
+CATEGORY={1:'High Card',2:'Pair',3:'Colour',4:'Sequence',5:'Pure Sequence',6:'Trail'}
+
+def wild_indices(cards,mode,joker=None):
+    ranks=[value(c) for c in cards]
+    wild={'AK47':{14,13,4,7},'Low Joker':{min(ranks)},'High Joker':{max(ranks)},
+          'Choice Joker':{RANKS.index(joker)+2} if isinstance(joker,str) and joker in RANKS and len(joker)==1 else set()}.get(mode,set())
+    return [i for i,n in enumerate(ranks) if n in wild]+([2] if mode=='2 Card' else [])
+
+@lru_cache(16384)
+def best_completion(fixed):
+    # Return an actual maximizing legal hand, not just a ranking. Virtual
+    # wilds cannot duplicate an exact fixed card, but can match its rank.
+    if len(fixed)==3:return fixed
+    if len(fixed)<=1:
+        r=fixed[0][0] if fixed else 'A'
+        return fixed+tuple(c for c in DECK if c[0]==r and c not in fixed)[:3-len(fixed)]
+    return fixed+(max((c for c in DECK if c not in fixed),key=lambda c:rank(fixed+(c,))),)
+
 @lru_cache(8192)
 def best(fixed):
-    if len(fixed)<2: return (6,value(fixed[0]) if fixed else 14)
-    if len(fixed)==3: return rank(fixed)
-    return max(rank((*fixed,x)) for x in DECK if x not in fixed)
+    return rank(best_completion(fixed))
 
-def score(cards,mode):
-    wild = {'AK47':{14,13,4,7},'Low Joker':{min(map(value,cards))},
-            'High Joker':{max(map(value,cards))}}.get(mode,set())
-    v = best(tuple(sorted(c for c in cards if value(c) not in wild)))
-    return tuple(-x for x in v) if mode=='Muflis' else v
+def hand_evaluation(cards,mode,joker=None):
+    original=list(cards)+(['★'] if mode=='2 Card' else [])
+    wild=wild_indices(cards,mode,joker)
+    fixed=tuple(c for i,c in enumerate(original) if i not in wild)
+    fill=iter(best_completion(fixed)[len(fixed):])
+    resolved=[next(fill) if i in wild else c for i,c in enumerate(original)]
+    strength=rank(resolved)
+    comparison=tuple(-x for x in strength) if mode=='Muflis' else strength
+    return dict(original=original,resolved=resolved,wild=wild,category=CATEGORY[strength[0]],
+                strength=list(strength),score=list(comparison))
+
+def score(cards,mode,joker=None):
+    return tuple(hand_evaluation(cards,mode,joker)['score'])
+
+def choice_options(card):
+    i=RANKS.index(card[0])
+    return [RANKS[(i-1)%13],RANKS[i],RANKS[(i+1)%13]]
 
 def record(db,u,delta,why,ref=''):
     p=db['users'][u]
@@ -101,11 +130,15 @@ def settle(db,r,awards,winners,reason):
     db['commission']+=fee
     res=dict(at=int(time()),game=r['game'],mode=r['mode'],room=r['id'],round=r['round'],reason=reason,
              winners=winners,paid=r['paid'],awards=awards,admin=fee,pot=r['pot'])
+    if r['game']=='Teen Patti':
+        res.update(reveal=r.get('reveal',{}),evaluation=r.get('evaluation',{}),
+                   comparison=r.get('comparison',{}),jokerRank=r.get('jokerRank'))
     db['matches'].append(res)
-    r.update(phase='result',result=res,deadline=time()+10 if r['game']!='Ludo' else 0,turn='',offer=None,ready=[])
+    r.update(phase='result',result=res,deadline=time()+20 if r['game']!='Ludo' else 0,turn='',offer=None,ready=[])
     log(r,reason+' • '+', '.join(winners))
 
 def cancel(db,r,server=False):
+    r.update(reveal={},evaluation={},comparison={})
     settle(db,r,{u:n if server else n*95//100 for u,n in r['paid'].items()},[],'Server refund' if server else 'Disconnected')
 
 def bigcard(r):
@@ -122,7 +155,7 @@ def begin(db,r):
     l=r['game']=='Ludo'
     p=[u for u in r['seats'] if u not in r['sit'] and db['users'][u]['bal']>=r['fee'] and not db['users'][u].get('blocked')]
     require(len(p)==r['n'] if l else len(p)>=2,'Waiting for eligible players')
-    r.update(players=p,exit=[],log=[],pot=0,paid={},result={},round=r['round']+1,offer=None,vote=None,grace=[],away={},reveal={},ready=[],miss={},auto={})
+    r.update(players=p,exit=[],log=[],pot=0,paid={},result={},round=r['round']+1,offer=None,vote=None,grace=[],away={},reveal={},ready=[],miss={},auto={},evaluation={},comparison={},jokerRank=None,jokerCard=None,jokerOptions=[],tipEvent=None)
     if not l:
         if r['dealer'] not in p: r['dealer']=bigcard(r)
         r.update(phase='pick',turn=r['dealer'],deadline=time()+15)
@@ -138,6 +171,20 @@ def begin(db,r):
 
 def deal(db,r,mode):
     require(r['phase']=='pick' and mode in VARIANTS)
+    if mode=='Choice Joker':
+        card=rng.choice(DECK)
+        r.update(mode=mode,phase='joker',jokerCard=card,jokerOptions=choice_options(card),jokerRank=None,
+                 turn=clockwise(r,r['dealer'])[0],deadline=time()+15)
+        log(r,'Choice Joker • '+card+' • '+r['turn']+' chooses')
+        return
+    complete_deal(db,r,mode)
+
+def select_joker(db,r,u,chosen):
+    require(r['phase']=='joker' and u==r['turn'] and chosen in r['jokerOptions'],'Choose one of the three joker ranks')
+    r['jokerRank']=chosen
+    complete_deal(db,r,'Choice Joker')
+
+def complete_deal(db,r,mode):
     d=DECK[:];rng.shuffle(d)
     p=r['players']
     for u in p:charge(db,r,u,r['fee'])
@@ -151,15 +198,20 @@ def deal(db,r,mode):
 
 def showdown(db,r,kind,caller=None):
     p=r['active']
-    scores={u:score(r['cards'][u],r['mode']) for u in p}
+    scores={u:score(r['cards'][u],r['mode'],r.get('jokerRank')) for u in p}
     win=[u for u in p if scores[u]==max(scores.values())]
-    if len(win)>1 and kind=='Show': win.remove(caller)
+    tied=len(win)>1
+    if tied and kind=='Show': win.remove(caller)
     if len(win)==1:r['dealer']=win[0]
     # Side-show comparisons never publish cards while a hand is running.
     # At a completed hand, publish every dealt hand, including packed players,
     # except the sole survivor when other players packed.
     hidden=set(win) if kind=='Last standing' else set()
     r['reveal']={u:hand for u,hand in r['cards'].items() if u not in hidden}
+    r['evaluation']={u:hand_evaluation(hand,r['mode'],r.get('jokerRank')) for u,hand in r['reveal'].items()}
+    others=[u for u in p if u not in win]
+    r['comparison']={'type':'last' if kind=='Last standing' else 'requester_tie' if tied and kind=='Show' else 'tie' if tied else 'ranking',
+                     'runner':max(others,key=lambda x:scores[x]) if others else None,'eligible':list(p)}
     fee=r['pot']*(10 if kind=='All in' else 5)//100
     settle(db,r,split(r['pot']-fee,win),win,kind)
 
@@ -218,7 +270,7 @@ def cards_action(db,r,u,a,v=None):
         if r['pot']==cap:return showdown(db,r,'Auto show')
         if a=='show':return showdown(db,r,'Show',u)
         if a=='side':
-            loser=u if score(r['cards'][u],r['mode'])<=score(r['cards'][target],r['mode']) else target
+            loser=u if score(r['cards'][u],r['mode'],r.get('jokerRank'))<=score(r['cards'][target],r['mode'],r.get('jokerRank')) else target
             p.remove(loser);log(r,'Side show • '+(target if loser==u else u)+' wins • '+loser+' packs')
         if u not in r['seen']:r['blind'][u]+=1
     r.update(turn=next(x for x in clockwise(r,t) if x in p),deadline=time()+20,offered=False)
@@ -274,7 +326,7 @@ def next_ludo(r,bonus=False):
 
 def roll(r):
     require(not r['dice'])
-    faces=6
+    faces=5 if r['six']>=2 else 6
     d=verify_roll(r['secret'],faces)
     r['rolledBy']=controller(r)
     r.setdefault('seatDice',{})[r['rolledBy']]=d
@@ -324,10 +376,19 @@ def leaveplay(db,r,u):
         if mate(r,u):r['deadline']=time()+15
         else:next_ludo(r)
 
+def dealer_tip(db,r,u,v):
+    require(r['game']=='Teen Patti' and r['phase'] in ('lobby','result') and u in r['seats'] and u!='admin','Tips are available between hands')
+    n=amount(v,1)
+    ref=token_hex(12)
+    require('admin' in db['users'] and db['users'][u]['bal']>=n,'Insufficient free points')
+    record(db,u,-n,'Dealer tip',ref)
+    record(db,'admin',n,'Dealer tip received',ref)
+    r['tipEvent']={'by':u,'n':n,'id':ref}
+
 def room_action(db,r,u,a,v=None):
     l=r['game']=='Ludo';s=r['seats'];phase=r['phase']
     if a=='join':
-        require(len(s)<r['n'] and u not in s and (not l or phase in ('lobby','result')) and phase!='pick')
+        require(len(s)<r['n'] and u not in s and (not l or phase in ('lobby','result')) and phase not in ('pick','joker'))
         require(db['users'][u]['bal']>=r['fee'],'Insufficient points')
         require(not(l and r['mode']=='Team Up' and len(s)>3))
         s.append(u);r['vote']=None
@@ -339,27 +400,31 @@ def room_action(db,r,u,a,v=None):
         s[2],s[j]=s[j],s[2]
         r['ready']=[]
         return
+    if a=='tip':return dealer_tip(db,r,u,v)
     if a=='reveal':
         require(False,'Card visibility is decided by the round rules')
     if a=='chat':
         r['chat']=(r['chat']+[u+' • '+str(v)[:120]])[-12:];return
     if a=='leave':
         if phase=='play' and u in r['players']:leaveplay(db,r,u)
-        if phase=='pick' and u in r['players']:
+        if phase in ('pick','joker') and u in r['players']:
             r['players'].remove(u)
-            if len(r['players'])<2:r.update(phase='lobby',turn='',deadline=0)
-            elif r['dealer']==u:r.update(dealer=bigcard(r),deadline=time()+15);r['turn']=r['dealer']
+            if len(r['players'])<2:r.update(phase='lobby',turn='',deadline=0,jokerRank=None,jokerCard=None,jokerOptions=[])
+            else:
+                if r['dealer']==u:r['dealer']=bigcard(r)
+                if phase=='joker':r.update(turn=clockwise(r,r['dealer'])[0],deadline=time()+15)
+                elif r['turn']==u:r.update(turn=r['dealer'],deadline=time()+15)
         for arr in [s,r['ready'],r['sit']]:
             if u in arr:arr.remove(u)
         if r['host']==u and s:r['host']=s[0]
         if r['dealer']==u:r['dealer']=''
         r['vote']=None
         return
-    if a=='sit' and not l and phase!='pick':
+    if a=='sit' and not l and phase not in ('pick','joker'):
         if u in r['sit']:r['sit'].remove(u)
         else:r['sit'].append(u)
         return
-    if a=='boot' and len(s)>1 and not l and r['host']==u and phase!='pick':
+    if a=='boot' and len(s)>1 and not l and r['host']==u and phase not in ('pick','joker'):
         r['vote']=dict(fee=amount(v,20),yes=[u]);return
     if a in ('yes','no') and r['vote']:
         vote=r['vote']
@@ -375,6 +440,8 @@ def room_action(db,r,u,a,v=None):
         start_next(db,r);return
     if phase=='pick':
         require(u==r['dealer'] and a=='deal');deal(db,r,v);return
+    if phase=='joker':
+        require(a=='chooseJoker');select_joker(db,r,u,v);return
     if not l:return cards_action(db,r,u,a,v)
     require(controller(r)==u,'Not your turn')
     r['miss'][u]=r['auto'][u]=0
@@ -399,6 +466,9 @@ def tick(db,r,online,now):
         return
     if phase=='pick':
         if now>=r['deadline']:deal(db,r,r['mode'])
+        return
+    if phase=='joker':
+        if now>=r['deadline']:select_joker(db,r,r['turn'],r['jokerOptions'][1])
         return
     l=r['game']=='Ludo'
     live=([u for u in r['players'] if u not in r['exit']+r['finished']] if l else r['active'])
@@ -434,7 +504,10 @@ def view(r,u):
     z={k:v for k,v in r.items() if k not in ('salts','secret','cards','away','grace','blind','miss','auto')}
     if r['phase']=='play' and r['game']!='Ludo' and u in r['seen']:
         z['salt']=r['salts'][u]
-    if r['phase']=='result':
+    if r['phase']!='result':
+        z.pop('evaluation',None);z.pop('comparison',None)
+    else:
+        z['evaluation']={x:e for x,e in r.get('evaluation',{}).items() if x in r['reveal']}
         z['openSalts']={x:r['salts'][x] for x in r['reveal']}
     if r['phase']=='play':
         if r['game']=='Ludo':

@@ -1,5 +1,5 @@
-# Gaming Club V6.1 • private playtest build
-**V6.1 card-visibility rule: see UPDATE_V61.md. Existing V5 installation? See UPDATE_V6.md. Existing V2–V4? Read UPDATE_V5.md first.**
+# Gaming Club V7 • private playtest build
+**V7 upgrade: see UPDATE_V7.md. V6.1 card-visibility rule: see UPDATE_V61.md. Existing V5 installation? See UPDATE_V6.md. Existing V2–V4? Read UPDATE_V5.md first.**
 
 Ludo and Teen Patti with friends. Free virtual points only. No deposits, UPI, payment screenshots, exchange, transfers, cash prizes or withdrawals. Club deductions are an internal statistic. This is original game code and UI. It uses familiar tabletop mechanics.
 
@@ -44,4 +44,4 @@ Fair play → Export proof saves a JSON receipt. Save a receipt before the roll 
 
 This is a small-club test build. It uses an aiohttp event loop, secure server randomness, a single PostgreSQL or SQLite JSON snapshot and an in-process WebSocket registry. Each change rewrites the snapshot. Ledger and history grow and need archival before larger use. No multi-region, high-availability or external security audit. Admin UI cannot set outcomes or inspect other hands. Infrastructure owners with database access are trusted. Audit entries are not protected against a database owner. The repeat-winner flag is a review prompt only. Eight wins in the last 40 matches for a particular two-player pairing can occur by chance.
 
-Hindi covers navigation and common actions. Some messages, admin controls, logs and prompts remain English. The interface has interactive vector boards, selectable avatars, card transitions and short generated sound effects. It does not duplicate any commercial app’s art. Voice, phone installation, OS background behavior, PostgreSQL, Docker/Railway, backups and actual Telegram delivery need staging validation. No claim of production readiness. See RULES.md for specific interpretations.
+Hindi covers navigation and common actions. Some messages, admin controls, logs and prompts remain English. The interface has interactive vector boards, selectable avatars, animated cards, an illustrated dealer, seven Teen Patti variants, detailed resolved-hand results and short generated sound effects. Dealer tips are optional free virtual points only. It does not duplicate any commercial app’s art. Voice, phone installation, OS background behavior, PostgreSQL, Docker/Railway, backups and actual Telegram delivery need staging validation. No claim of production readiness. See RULES.md for specific interpretations.

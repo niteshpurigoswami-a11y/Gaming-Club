@@ -12,7 +12,9 @@ def fixture(n=4,mode='Classic',teen=False):
     r=newroom('AB','a','Teen Patti' if teen else 'Ludo',mode,n,2000 if teen else 10000)
     r['seats']=p
     begin(db,r)
-    if teen:deal(db,r,mode)
+    if teen:
+        deal(db,r,mode)
+        if r['phase']=='joker':select_joker(db,r,r['turn'],r['jokerOptions'][1])
     return db,r
 
 class DiceFlow(ut.TestCase):
@@ -163,10 +165,13 @@ class Rules(ut.TestCase):
                 roll(r);self.assertEqual(r['last'],6);move(db,r,0)
             before=r['pieces'][u][:]
             roll(r)
-            self.assertEqual(r['last'],6)
-            self.assertNotEqual(r['turn'],u)
-            self.assertEqual(r['dice'],0)
+            self.assertEqual(r['last'],5)
+            self.assertEqual(r['proof'][-1][1],5)
+            self.assertEqual(r['dice'],5)
             self.assertEqual(before,r['pieces'][u])
+            move(db,r,0)
+            self.assertEqual(r['pieces'][u][0],before[0]+5)
+            self.assertNotEqual(r['turn'],u)
     def test_only_two_ludo_modes(self):
         self.assertEqual(MODES,['Classic','Team Up'])
         for m in ('Quick','One Token'):
@@ -361,6 +366,106 @@ class Rules(ut.TestCase):
         with self.assertRaises(ValueError):s.approve(k)
         self.assertEqual(s.db['users']['u']['bal'],10000)
 
+class V7Rules(ut.TestCase):
+    def picking(self,n=4):
+        db,r=fixture(n,teen=True)
+        # Realistic fresh next round, no stakes until the choice is made.
+        for u in r['players'][1:]:room_action(db,r,u,'pack')
+        start_next(db,r)
+        r['dealer']=r['turn']='a'
+        return db,r
+    def test_choice_joker_before_deal_and_timeout(self):
+        db,r=self.picking()
+        before={u:p['bal'] for u,p in db['users'].items()}
+        with patch('engine.rng.choice',return_value='T♠'):room_action(db,r,'a','deal','Choice Joker')
+        self.assertEqual((r['phase'],r['turn'],r['jokerOptions']),('joker','b',['9','T','J']))
+        self.assertEqual({u:p['bal'] for u,p in db['users'].items()},before)
+        self.assertEqual(r['pot'],0)
+        for u in r['players']:
+            z=view(r,u);self.assertNotIn('cards',z);self.assertNotIn('hand',z);self.assertEqual(z['reveal'],{})
+        with self.assertRaises(ValueError):room_action(db,r,'a','chooseJoker','J')
+        with self.assertRaises(ValueError):room_action(db,r,'b','chooseJoker','Q')
+        room_action(db,r,'b','chooseJoker','J')
+        self.assertEqual((r['phase'],r['jokerRank']),('play','J'))
+        self.assertEqual(r['pot'],4*r['fee'])
+        for u in r['players']:self.assertEqual(db['users'][u]['bal'],before[u]-r['fee'])
+        self.assertEqual(hand_evaluation(['J♥','A♠','A♦'],'Choice Joker','J')['category'],'Trail')
+        self.assertEqual(choice_options('A♣'),['K','A','2'])
+        self.assertEqual(choice_options('2♦'),['A','2','3'])
+        db,r=self.picking()
+        deal(db,r,'Choice Joker');anchor=r['jokerOptions'][1]
+        tick(db,r,set(r['players']),r['deadline']+1)
+        self.assertEqual(r['jokerRank'],anchor)
+        self.assertEqual(r['phase'],'play')
+    def test_choice_leaving_selector(self):
+        db,r=self.picking()
+        deal(db,r,'Choice Joker');card=r['jokerCard']
+        room_action(db,r,'b','leave')
+        self.assertEqual((r['turn'],r['jokerCard']),('c',card))
+        room_action(db,r,'a','leave')
+        self.assertEqual(r['phase'],'joker')
+        self.assertIn(r['turn'],r['players'])
+        room_action(db,r,r['turn'],'chooseJoker',r['jokerOptions'][0])
+        self.assertEqual(r['phase'],'play')
+        self.assertEqual(r['pot'],2*r['fee'])
+    def test_wild_witness_matches_brute_force(self):
+        from random import Random
+        rr=Random(412)
+        examples=[['A♠','A♥','3♣'],['A♠','K♥','4♦'],['4♠','4♥','4♦'],['2♠','5♠','9♠']]
+        for mode in VARIANTS:
+            for hand in examples+[rr.sample(DECK,3) for _ in range(72)]:
+                cards=hand[:2] if mode=='2 Card' else hand
+                joker='4' if mode=='Choice Joker' else None
+                e=hand_evaluation(cards,mode,joker)
+                fixed=[c for i,c in enumerate(e['original']) if i not in e['wild']]
+                self.assertEqual(len(set(e['resolved'])),3)
+                self.assertEqual([c for i,c in enumerate(e['resolved']) if i not in e['wild']],fixed)
+                strongest=max(rank(tuple(fixed)+extra) for extra in combinations([c for c in DECK if c not in fixed],3-len(fixed)))
+                self.assertEqual(tuple(e['strength']),strongest)
+                self.assertEqual(tuple(e['score']),tuple(-n for n in strongest) if mode=='Muflis' else strongest)
+    def test_all_classic_category_counts(self):
+        from collections import Counter
+        self.assertEqual(Counter(rank(h)[0] for h in combinations(DECK,3)),{6:52,5:48,4:720,3:1096,2:3744,1:16440})
+    def test_evaluation_privacy_and_explanations(self):
+        for mode in VARIANTS:
+            db,r=fixture(4,mode,True)
+            self.assertNotIn('evaluation',view(r,'a'))
+            r['turn']='a'
+            room_action(db,r,'b','pack')
+            room_action(db,r,'c','pack')
+            room_action(db,r,'a','show')
+            ev=view(r,'b')['evaluation']
+            self.assertEqual(set(ev),set(r['players']))
+            for u,e in ev.items():
+                self.assertEqual(e['original'][:len(r['cards'][u])],r['cards'][u])
+                self.assertEqual(tuple(e['score']),score(r['cards'][u],mode,r.get('jokerRank')))
+            self.assertNotIn('b',r['comparison']['eligible'])
+            self.assertIn(r['comparison']['type'],('ranking','requester_tie'))
+            self.assertEqual(set(r['result']['evaluation']),set(r['players']))
+            db,r=fixture(4,mode,True)
+            for u in 'bcd':room_action(db,r,u,'pack')
+            z=view(r,'a')
+            self.assertEqual(set(z['evaluation']),set('bcd'))
+            self.assertNotIn('a',z['result']['evaluation'])
+            self.assertEqual(z['comparison']['type'],'last')
+            start_next(db,r)
+            self.assertNotIn('evaluation',view(r,'a'))
+    def test_tip_transfer_exact_and_no_game_effect(self):
+        db,r=fixture(4,teen=True)
+        db['users']['admin']={'bal':0}
+        with self.assertRaises(ValueError):room_action(db,r,'a','tip',5)
+        for u in 'bcd':room_action(db,r,u,'pack')
+        pot=r['pot'];awards=r['result']['awards'].copy();fee=db['commission'];balance=db['users']['a']['bal']
+        room_action(db,r,'a','tip',7.25)
+        self.assertEqual(db['users']['admin']['bal'],725)
+        self.assertEqual(db['users']['a']['bal'],balance-725)
+        self.assertEqual((r['pot'],r['result']['awards'],db['commission']),(pot,awards,fee))
+        self.assertEqual([e['why'] for e in db['ledger'][-2:]],['Dealer tip','Dealer tip received'])
+        self.assertEqual(db['ledger'][-2]['ref'],db['ledger'][-1]['ref'])
+        for v in (-5,0,.5,10**9):
+            with self.assertRaises(ValueError):room_action(db,r,'a','tip',v)
+        self.assertEqual(db['users']['admin']['bal'],725)
+
 class Avatar(ut.TestCase):
     def test_choices(self):
         with patch.object(s,'db',dict(users={'a':dict(temp=False)},rooms={})):
@@ -418,7 +523,9 @@ class Web(ut.IsolatedAsyncioTestCase):
                         for i in range(8):await send(i,'ready')
                         await send(0,'start')
                         idx=lambda:int(r['turn'][-1])-1
-                        await send(idx(),'deal','AK47')
+                        await send(idx(),'deal','Choice Joker')
+                        self.assertEqual(r['phase'],'joker')
+                        await send(idx(),'chooseJoker',r['jokerOptions'][0])
                         for i in range(8):await send(i,'see')
                         await send(idx(),'side')
                         self.assertEqual(len(r['active']),7)
@@ -428,6 +535,11 @@ class Web(ut.IsolatedAsyncioTestCase):
                         await send(int(other[-1])-1,'accept')
                         self.assertEqual(r['result']['reason'],'All in')
                         self.assertEqual(r['result']['admin'],r['pot']//10)
+                        tip_before=s.db['users']['admin']['bal'];commission=s.db['commission']
+                        await send(0,'tip',5)
+                        self.assertEqual(s.db['users']['admin']['bal'],tip_before+500)
+                        self.assertEqual(s.db['commission'],commission)
+                        self.assertEqual(len(r['evaluation']),8)
                         return
                     for game in ['Ludo','Teen Patti']:
                         r=await send(0,'create',[game,'Classic',4,100])

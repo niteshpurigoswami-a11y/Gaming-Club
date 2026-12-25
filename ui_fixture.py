@@ -1,6 +1,6 @@
 import json, subprocess
 from test_club import fixture
-from engine import view, showdown, VARIANTS, newroom, begin, lfinish, room_action
+from engine import view, showdown, VARIANTS, newroom, begin, lfinish, room_action, deal, select_joker, start_next
 data=[]
 def add(r=None):
     data.append(dict(me='a',room=view(r,'a') if r else None,bal=3000,online=['a','b'],history=[],requests={},ledger=[],friends=[],incoming=[],leaders=[[]],admin=dict(report='Example',users={},requests={},rooms=[],audit=[],commission=0)))
@@ -36,5 +36,11 @@ for mode in VARIANTS:
         db,r=fixture(n,mode,True)
         for u in r['players'][1:]:room_action(db,r,u,'pack')
         add(r)
+db,r=fixture(4,'Classic',True)
+for u in r['players'][1:]:room_action(db,r,u,'pack')
+start_next(db,r)
+r.update(dealer='d',turn='d')
+deal(db,r,'Choice Joker')
+add(r)
 subprocess.run(['node','test_ui.cjs'],input=json.dumps(data),text=True,check=True)
 print(len(data),'screen states checked')

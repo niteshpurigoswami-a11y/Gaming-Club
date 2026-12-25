@@ -42,7 +42,7 @@ def setup():
             if r['game']=='Ludo' and r['mode'] not in MODES:
                 del db['rooms'][key]
                 continue
-            if r['phase']=='pick':r.update(phase='lobby',turn='')
+            if r['phase'] in ('pick','joker'):r.update(phase='lobby',turn='',jokerCard=None,jokerOptions=[],jokerRank=None)
             r['deadline']=0
         save()
     else:
@@ -106,7 +106,9 @@ def snapshot(u):
     if r:
         z['room']['balances']={x:db['users'][x]['bal'] for x in r['seats']}
     if u=='admin':
-        z['admin']=dict(reviews=reviews(),users={k:[v['bal'],v['blocked']] for k,v in db['users'].items()},commission=db['commission'],
+        tips=[e for e in db['ledger'] if e['why']=='Dealer tip received']
+        donors={e['ref']:e['u'] for e in db['ledger'] if e['why']=='Dealer tip'}
+        z['admin']=dict(dealerTips=sum(e['delta'] for e in tips),tipHistory=[dict(u=donors.get(e['ref'],'Member'),n=e['delta'],at=e['at'],ref=e['ref']) for e in tips[-50:]],reviews=reviews(),users={k:[v['bal'],v['blocked']] for k,v in db['users'].items()},commission=db['commission'],
              rooms=[[j['id'],j['game'],j['phase'],len(j['seats'])] for j in db['rooms'].values()],
              requests={k:q for k,q in db['requests'].items() if not q.get('status')},report=report(),audit=db['audit'][-20:])
     return z
@@ -289,7 +291,8 @@ async def socket(req):
 
 def report(days=1):
     m=[x for x in db['matches'] if x['at']>time()-days*86400]
-    return f'{days}d • {len(m)} games • {sum(x["admin"] for x in m)/100:g} admin pts • {len(clients)} online'
+    t=sum(e['delta'] for e in db['ledger'] if e['why']=='Dealer tip received' and e['at']>time()-days*86400)
+    return f'{days}d • {len(m)} games • {sum(x["admin"] for x in m)/100:g} club pts • {t/100:g} tip pts • {len(clients)} online'
 
 async def telegram(method,**data):
     async with http.post('https://api.telegram.org/bot'+TOKEN+'/'+method,json=data) as res:

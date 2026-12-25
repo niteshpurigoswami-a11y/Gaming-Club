@@ -13,7 +13,7 @@ const list=arr=>arr.map(x=>'<div class="note">'+esc(x)+'</div>').join('')
 function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,3400)}
 function send(a,v,fee){
  if(ws?.readyState!==1)return toast('Reconnecting…')
- const gameAction=['roll','move','see','call','side','show','pack','all','accept','reject'].includes(a)
+ const gameAction=['roll','move','see','call','side','show','pack','all','accept','reject','deal','chooseJoker','tip'].includes(a)
  if(gameAction&&(pendingAction||Date.now()<animateUntil))return
  if(gameAction)pendingAction={rev:state.room?.rev,id:state.room?.id}
  ws.send(JSON.stringify({a,v,fee,id:state.room?.id,rev:state.room?.rev}))
@@ -46,10 +46,11 @@ function connect(){
    if(privateTeam&&d.room.phase!=='play')stopVoice()
    for(let u in peers)if(!d.room.seats.includes(u)){peers[u].close();delete peers[u]}
   }
-  if(state?.room?.phase==='pick'&&d.room?.phase==='play')audio('card')
+  if(['pick','joker'].includes(state?.room?.phase)&&d.room?.phase==='play')audio('card')
   if(state?.room?.game==='Ludo'&&d.room?.last&&d.room.proof?.length!==state.room.proof?.length)audio('roll')
   if(d.room?.phase==='result'&&state?.room?.phase==='play'&&d.room.result.winners.includes(d.me))audio('win')
   if(d.room?.chat?.length&&state?.room?.id===d.room.id&&d.room.chat.slice(-1)[0]!==state.room.chat.slice(-1)[0]&&sheet!=='chat')toast(d.room.chat.slice(-1)[0])
+  if(d.room?.tipEvent?.by===d.me&&d.room.tipEvent.id!==state?.room?.tipEvent?.id)toast(tr('Dealer: Thank you!','डीलर: धन्यवाद!'))
   state=d;
   if(!d.temp&&!d.room&&!inviteCode&&typeof URLSearchParams!=='undefined'){
    const code=new URLSearchParams(location.search).get('join')
@@ -65,7 +66,7 @@ function connect(){
  }
 }
 
-const modes=['Classic','Team Up'],variants=['Classic','Muflis','AK47','Low Joker','High Joker','2 Card']
+const modes=['Classic','Team Up'],variants=['Classic','Muflis','AK47','Low Joker','High Joker','2 Card','Choice Joker']
 let sheet='',pick='Classic',count=2,entry=50,oldRoom=null,inviteCode='',joinInfo=null
 const title=(a,b)=>'<div class="row">'+btn('‹','back')+'<h2>'+tr(a,b)+'</h2><span></span></div>'
 const identity=u=>portrait(avIndex(u))
@@ -93,14 +94,17 @@ function sheetUI(r){
  const u=state.me,s=state
  let content=''
  if(sheet==='join')content=joinInfo?panel('<h2>'+joinInfo[1]+' • '+esc(joinInfo[2])+'</h2>'+row('Room',esc(joinInfo[0]))+row('Seats',joinInfo[4])+row('Per player',pts(joinInfo[3])+' pts')+btn(tr('Join now','जुड़ें'),'confirmed',null,'gold wide')):'<label>'+tr('Enter room code','रूम कोड डालें')+'</label><input id="code" maxlength="8" value="'+esc(inviteCode)+'" placeholder="Room code">'+btn(tr('Join room','रूम में जुड़ें'),'join',null,'gold wide')
- if(sheet==='history')content=s.history.slice().reverse().map(m=>row(m.game+' • '+m.mode,pts((m.awards[u]||0)-m.paid[u])+' pts')).join('')
+ if(sheet==='history')content=s.history.slice().reverse().map(m=>'<details class="historyHand"><summary>'+m.game+' • '+esc(m.mode)+' · '+pts((m.awards[u]||0)-m.paid[u])+' pts</summary>'+explainResult(m,m.evaluation||{},m.comparison||{})+handReview(m.evaluation||{},m.winners||[],m.comparison?.eligible||[])+'</details>').join('')
  if(sheet==='chat')content=list(r.chat)+'<input id="msg" maxlength="120" placeholder="Message">'+acts(...['👏','😄','👍','🔥'].map(x=>btn(x,'chat',x)),btn('Send','chat',null,'gold'))
  if(sheet==='options')content=acts(btn(muted?'Sound on':'Sound off','mute'),btn('Share link','share'),btn('Invite friend','invite'),btn('Copy code','copy'),
    r.phase==='play'||r.phase==='result'?btn('Fair play receipt','proof'):'',
    r.mode==='Team Up'&&r.phase==='play'?btn('Team mic','team'):'',
-   r.game!=='Ludo'&&r.phase!=='pick'?btn(r.sit.includes(u)?'Sit in':'Sit out','sit'):'',
-   r.game!=='Ludo'&&r.host===u&&r.phase!=='pick'?btn('Change boot','boot'):'',
+   r.game!=='Ludo'&&!['pick','joker'].includes(r.phase)?btn(r.sit.includes(u)?'Sit in':'Sit out','sit'):'',
+   r.game!=='Ludo'&&r.host===u&&!['pick','joker'].includes(r.phase)?btn('Change boot','boot'):'',
    btn(tr('Leave room','रूम छोड़ें'),'leave',null,'red'))+list(r.log)
+ if(sheet==='tip'){
+  content='<div class="tipDealer"><img src="dealer.webp" alt="Dealer"><h3>'+tr('Thank your dealer','डीलर को धन्यवाद')+'</h3><p>'+tr('Optional free points only • 100% to the club admin','वैकल्पिक फ्री पॉइंट • 100% एडमिन को')+'</p></div>'+acts(...[5,10,20,50].map(n=>btn(n+' pts','tipQuick',n,'gold')))+'<label>'+tr('Custom tip','अपनी टिप')+'</label><input id="tipAmount" type="number" min="1" max="'+state.bal/100+'" step=".01" inputmode="decimal" required placeholder="Points">'+btn(tr('Send tip','टिप दें'),'tipCustom',null,'gold wide')
+ }
  if(sheet==='all'){
    const max=Math.min(Math.floor((250*r.fee-r.pot)/2),...r.active.map(x=>r.balances[x]))
    content='<h3>All in • 10%</h3><p>'+tr('Equal points from both players','दोनों खिलाड़ियों से बराबर अंक')+'</p><p>'+tr('Maximum each','प्रति खिलाड़ी अधिकतम')+' ◆ '+pts(max)+'</p><input type="number" required min="0.01" step=".01" max="'+max/100+'" inputmode="decimal" id="each" placeholder="Points">'+btn(tr('Send offer','ऑफ़र भेजें'),'offer',null,'gold wide')
@@ -110,7 +114,8 @@ function sheetUI(r){
 
 function admin(){
  let a=state.admin
- return panel('<h2>Club control</h2>'+a.report+'<p>All time • '+pts(a.commission)+' admin pts</p>'+acts(btn(state.maintenance?'Resume':'Maintenance','admin',['pause']),btn('New member','useradd'),btn('Reverse ID','reverse')))+
+ return panel('<h2>Club control</h2>'+a.report+row('Game commission',pts(a.commission))+row('Dealer tips received',pts(a.dealerTips||0))+acts(btn(state.maintenance?'Resume':'Maintenance','admin',['pause']),btn('New member','useradd'),btn('Reverse ID','reverse')))+
+ panel('<h3>Dealer tips history</h3>'+((a.tipHistory||[]).slice().reverse().map(t=>row(esc(t.u)+' · '+new Date(t.at*1000).toLocaleString(),pts(t.n))).join('')||'<small>No tips yet</small>'))+
  panel('<h3>Requests</h3>'+Object.entries(a.requests).map(([k,q])=>q.user+' • '+(q.tg?'Join':pts(q.n)+' pts')+acts(btn('Approve','admin',['approve',[k,null]],'green'),!q.tg?btn('Edit','edit',k):'',btn('Reject','admin',['reject',[k,null]],'red'))).join(''))+
  panel('Review flags'+list(a.reviews||[]))+panel('Live rooms'+a.rooms.map(([id,g,p,n])=>row(id+' '+g+' '+p+' • '+n,p==='play'?btn('Refund','admin',['refund',id]):'')).join(''))+
  panel(Object.entries(a.users).map(([u,[b,locked]])=>u+' • '+pts(b)+acts(btn('± Points','adjust',u),btn('Reset','admin',['reset',u]),u==='admin'?'':btn(locked?'Enable':'Block','admin',['block',u]))).join(''))+panel(list(a.audit.slice().reverse()))
@@ -131,12 +136,36 @@ function seat(r,u,i){
  const status=live&&r.exit.includes(u)?'Left':!state.online.includes(u)?'Offline':r.sit.includes(u)&&!live?'Sit out':!live?(r.ready.includes(u)?'Ready':'Waiting'):!playing?'Next':l?(r.finished.includes(u)?'Home':r.pieces[u].filter(x=>x===56).length+'/4'):!r.active.includes(u)?'Pack':r.seen.includes(u)?'Seen':'Blind'
  return '<div class="seat '+(turn?'hot ':'')+(status==='Pack'?'fold':'')+'" style="--edge:'+(l?colors[live?r.colors[u]:i]:'#ffcc67')+'">'+identity(u)+'<div><b>'+(r.dealer===u?'♛ ':'')+(state.me===u?tr('You','आप'):u)+'</b><small>'+status+(l?'':' · '+pts(r.balances?.[u]||0))+'</small></div></div>'
 }
+const cardName=c=>c.replace('T','10')
+const cardHTML=(c,w=false)=>'<span class="reviewCard '+(/[♥♦]/.test(c)?'redSuit ':'')+(w?'wild':'')+'">'+esc(cardName(c))+'</span>'
+function explainResult(m,ev,cmp){
+ const winner=m.winners?.[0],a=ev[winner],b=ev[cmp.runner]
+ if(m.reason==='Last standing')return '<div class="explain">'+tr('All opponents packed. Winner’s cards stay hidden.','बाकी खिलाड़ी पैक हो गए। विजेता के पत्ते बंद हैं।')+'</div>'
+ if(!winner)return '<div class="explain">'+esc(m.reason||'')+'</div>'
+ let line=''
+ if(cmp.type==='requester_tie')line=tr('Equal hands • Show requester loses the tie','बराबर पत्ते • शो मांगने वाला हारता है')
+ else if(cmp.type==='tie')line=tr('Equal strongest ranks • shared result','बराबर रैंक • साझा जीत')
+ else if(a&&b){
+    const dif=a.category!==b.category?tr('category decides','श्रेणी से फैसला'):tr('higher-ranked cards decide','बड़े पत्तों से फैसला')
+    line=short(winner,18)+' · '+a.category+' ('+a.resolved.map(cardName).join(' ')+') '+tr('beats','ने हराया')+' '+short(cmp.runner,18)+' · '+b.category+' ('+b.resolved.map(cardName).join(' ')+')'
+    line+=' • '+(m.mode==='Muflis'?tr('Muflis: weaker rank wins','मुफलिस: कमजोर रैंक जीतती है'):dif)
+ }else if(a)line=short(winner,18)+' · '+a.category+' • '+a.resolved.map(cardName).join(' ')
+ else line=tr('Winner','विजेता')+' · '+winner
+ return '<div class="explain">'+esc(line)+'</div>'
+}
+function handReview(ev,winners,eligible){
+ return '<div class="handReview">'+Object.entries(ev).map(([name,e])=>'<div class="reviewHand '+(winners.includes(name)?'winning':'')+'"><div class="row"><b>'+esc(short(name,18))+'</b><small>'+esc(e.category)+' · '+(winners.includes(name)?tr('WINNER','विजेता'):eligible.includes(name)?tr('Compared','तुलना'):tr('Packed','पैक'))+'</small></div><div class="reviewCards">'+e.original.map((c,i)=>cardHTML(c,e.wild.includes(i))).join('')+'<span class="changeArrow">→</span>'+e.resolved.map((c,i)=>cardHTML(c,e.wild.includes(i))).join('')+'</div>'+(e.wild.length?'<small>'+e.wild.map(i=>esc(cardName(e.original[i])+' → '+cardName(e.resolved[i]))).join(' · ')+'</small>':'')+'</div>').join('')+'</div>'
+}
+function dealerPanel(r,u){
+ return '<div class="dealerPanel"><img src="dealer.webp" alt="Gaming Club dealer"><div><b>Gaming Club Dealer</b><p>'+tr('Server-shuffled cards','सर्वर से कार्ड शफल')+'</p>'+(u!=='admin'&&['lobby','result'].includes(r.phase)?btn('TIP +','sheet','tip','gold'):'')+'</div></div>'
+}
+const variantNotes={'Classic':'Standard hand ranking','Muflis':'Weakest hand wins','AK47':'A, K, 4 and 7 wild','Low Joker':'Lowest rank wild','High Joker':'Highest rank wild','2 Card':'Automatic third joker','Choice Joker':'Choose common table joker'}
 function finishPanel(r,u){
  const m=r.result, paid=Object.keys(m.paid).sort((a,b)=>(m.awards[b]||0)-(m.awards[a]||0))
  const headline=m.winners.includes(u)?tr('You won!','आप जीत गए!'):m.winners.length?tr('Winner','विजेता'):m.reason
  const net=(m.awards[u]||0)-(m.paid[u]||0)
  return '<div class="victory"><div class="laurel">✦　♛　✦</div>'+m.winners.map(identity).join('')+
- '<small>'+headline+'</small><h1>'+m.winners.join(' & ')+'</h1>'+
+ '<small>'+headline+'</small><h1>'+m.winners.join(' & ')+'</h1>'+(! (r.game==='Ludo')?explainResult(m,r.evaluation||{},r.comparison||{})+handReview(r.evaluation||{},m.winners,r.comparison?.eligible||[]):'')+
  (m.paid[u]!=null?'<b class="net">'+tr('Your change','आपके अंक')+'　'+(net>0?'+':'')+pts(net)+'</b>':'')+
  '<div class="paylist">'+paid.map(x=>'<div class="payout">'+identity(x)+'<span>'+x+(r.reveal[x]?'<small>'+r.reveal[x].map(c=>'<em class="'+(/[♥♦]/.test(c)?'heart':'')+'">'+c.replace('T','10')+'</em>').join('')+'</small>':'')+'</span><b>◆ '+pts(m.awards[x]||0)+'</b></div>').join('')+row(tr('Club','क्लब'),pts(m.admin))+'</div>'+
  (m.reason==='Last standing'?'<p>'+tr('Everyone’s cards are open except the winner.','विजेता के अलावा सभी के पत्ते खुले हैं।')+'</p>':'')+
@@ -145,12 +174,14 @@ function finishPanel(r,u){
 function table(r,u){
  const l=r.game==='Ludo',host=r.host===u,playing=r.phase==='play'
  let out='<div class="toolbar">'+btn('☰','sheet','options')+btn(r.id+' ⧉','copy',null,'roomcode')+btn(stream?'Mute':'Mic','mic')+btn('✉','sheet','chat')+'</div>'+
- '<div class="matchline"><b>'+r.mode+'</b><span>◆ '+pts(r.fee)+'</span><span>'+r.seats.length+'/'+r.n+'</span><b id="clock"></b></div>'
+ '<div class="matchline"><b>'+r.mode+(r.jokerRank?' • ★ '+cardName(r.jokerRank):'')+'</b><span>◆ '+pts(r.fee)+'</span><span>'+r.seats.length+'/'+r.n+'</span><b id="clock"></b></div>'
  if(r.vote)out+=acts(btn('✓ Boot '+pts(r.vote.fee)+' ('+r.vote.yes.length+')','yes'),btn('Reject','no'))
  if(playing)return out+'<section class="stage">'+(l?playLudo(r,u):playCards(r,u))+'</section>'
- if(r.phase==='result'&&!l&&r.deadline)return out+'<section class="stage resultStage">'+playCards(r,u)+'</section><details class="matchResult"><summary>'+tr('Result details','नतीजे की जानकारी')+'</summary>'+finishPanel(r,u)+'</details>'
- if(r.phase==='result')out+=finishPanel(r,u)
- if(r.phase==='pick')return out+panel('<h2>♛ '+r.dealer+'</h2>'+(r.turn===u?tr('Choose & deal','वेरिएंट चुनें')+'<div class="choices">'+variants.map(x=>btn(x,'deal',x,x===r.mode?'gold':'')).join('')+'</div>':'Choosing variant…')+list(r.log))
+ if(r.phase==='result'&&!l&&r.deadline)return out+'<section class="stage resultStage">'+playCards(r,u)+'</section>'+explainResult(r.result,r.evaluation||{},r.comparison||{})+'<details class="matchResult"><summary>'+tr('View every hand & reward','सभी पत्ते और इनाम देखें')+'</summary>'+finishPanel(r,u)+'</details>'
+ if(r.phase==='result')out+=(!l?dealerPanel(r,u):'')+finishPanel(r,u)
+ if(r.phase==='pick')return out+dealerPanel(r,u)+panel('<h2>♛ '+esc(short(r.dealer,18))+'</h2>'+(r.turn===u?tr('Choose variant & shuffle','वेरिएंट चुनें और शफल करें')+'<div class="variantGrid">'+variants.map(x=>'<div>'+btn(x,'deal',x,x===r.mode?'gold':'')+'<small>'+variantNotes[x]+'</small></div>').join('')+'</div>':tr('Waiting for the winner to choose…','विजेता की पसंद का इंतज़ार…'))+list(r.log))
+ if(r.phase==='joker')return out+dealerPanel(r,u)+panel('<div class="jokerChoice"><h2>'+tr('Choice Joker','चॉइस जोकर')+'</h2><p>'+tr('Random card','रैंडम पत्ता')+'</p>'+cardHTML(r.jokerCard)+'<p>'+esc(short(r.turn,18))+' • '+tr('Choose table joker','टेबल जोकर चुनें')+'</p><div class="jokerOptions">'+r.jokerOptions.map(x=>r.turn===u?btn(cardName(x),'chooseJoker',x,'gold'):cardHTML(x)).join('')+'</div><p>'+tr('The chosen rank is wild for everyone.','चुने गए रैंक के सभी पत्ते जोकर होंगे।')+'</p></div>')
+ if(r.phase==='lobby'&&!l)out+=dealerPanel(r,u)
  if(r.phase==='lobby')out+='<h1 class="center">'+r.game+'</h1>'+btn(tr('Invite friends','दोस्तों को बुलाएँ')+' ↗','share',null,'wide violet')
  out+='<div class="seats">'+r.seats.map((x,i)=>seat(r,x,i)).join('')+(r.phase==='lobby'?Array.from({length:r.n-r.seats.length},()=>btn('＋ '+tr('Invite','बुलाएँ'),'share',null,'emptySeat')).join(''):'')+'</div>'
  if(r.mode==='Team Up')out+=panel('A • '+[r.seats[0],r.seats[2]].join(' & ')+' / B • '+[r.seats[1],r.seats[3]].join(' & ')+(host&&r.seats.length===4?acts(...r.seats.slice(1).map(x=>btn('Pair '+x,'partner',x))):''))
@@ -165,6 +196,7 @@ function draw(){
  if(document.activeElement?.id==='fee'&&creating)entry=Number($('fee').value)||0
  if(sheet&&['join','history'].includes(sheet)&&r)sheet=''
  if(!r&&!['join','history'].includes(sheet))sheet=''
+ if(sheet==='tip'&&(!r||!['result','lobby'].includes(r.phase)))sheet=''
  if(sheet==='all'&&(!r||r.turn!==u||r.phase!=='play'||r.offer||r.active?.length!==2))sheet=''
  if(sheet==='options'&&r?.phase!==oldRoom?.phase)sheet=''
  if(r){creating='';if(oldRoom?.id!==r.id)tab='Home'}
@@ -178,6 +210,7 @@ function draw(){
  const pos={}
  root.querySelectorAll('[data-piece]').forEach(x=>pos[x.dataset.piece]={rect:x.getBoundingClientRect(),k:Number(x.dataset.step)})
  root.innerHTML=(s.maintenance?'Maintenance':'')+(r?table(r,u):me+(tab==='Home'?'':title(tab,({Friends:'दोस्त',Wallet:'अंक',Ranking:'रैंक',Profile:'प्रोफ़ाइल',Admin:'एडमिन'})[tab]))+page()+(creating?'':nav))+sheetUI(r)
+ if(r?.game==='Teen Patti'&&r.phase==='result'&&oldRoom?.phase==='play')root.classList?.add('justResult');else root.classList?.remove('justResult')
  if(r?.game==='Teen Patti'&&r.phase==='play'&&(oldRoom?.phase!=='play'||oldRoom?.hand?.length!==r.hand.length))root.classList?.add('dealing');else root.classList?.remove('dealing')
  if(r?.phase==='play'&&r.game==='Teen Patti'&&oldRoom?.phase==='play'&&r.pot>oldRoom.pot){
    const chips=$('potChips')
@@ -194,6 +227,16 @@ function draw(){
      const a=flying.animate([{translate:(e-origin.e)+'px '+(f-origin.f)+'px',opacity:.95},{translate:'0px 0px',opacity:0}],{duration:380,easing:'ease-out'})
      a.onfinish=()=>flying.remove()
    }
+ }
+ if(r?.game==='Teen Patti'&&r.phase==='result'&&oldRoom?.phase==='play'&&typeof window!=='undefined'&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+  const chips=$('potChips')
+  if(chips?.animate)for(const seat of root.querySelectorAll('[data-seat]')){
+   if(!r.result.winners.includes(seat.dataset.seat))continue
+   const origin=chips.transform.baseVal.getItem(0).matrix, dest=seat.transform.baseVal.getItem(0).matrix
+   const flying=chips.cloneNode(true);flying.removeAttribute('id');chips.after(flying)
+   const a=flying.animate([{translate:'0px 0px',opacity:1,scale:1},{translate:(dest.e-origin.e)+'px '+(dest.f-origin.f)+'px',opacity:0,scale:.6}],{delay:560,duration:600,easing:'ease-in',fill:'both'})
+   a.onfinish=()=>flying.remove()
+  }
  }
  if(r?.phase==='play'&&r.game==='Ludo'&&oldRoom?.phase==='play'&&oldRoom.id===r.id){
   const rolled=r.proof.length!==oldRoom.proof?.length
@@ -278,6 +321,11 @@ root.onclick=e=>{
    return navigator.clipboard.writeText(url).then(()=>toast('Link copied')).catch(()=>prompt('Copy invite',url))
  }
  if(a==='confirmed'){sheet='';send('join',joinInfo[0],joinInfo[3]);return draw()}
+ if(a==='tipQuick'||a==='tipCustom'){
+   if(a==='tipCustom'){if(!$('tipAmount').checkValidity())return $('tipAmount').reportValidity();v=$('tipAmount').value}
+   if(!confirm('Send '+v+' free points to the dealer?'))return
+   sheet='';send('tip',v);return draw()
+ }
  if(a==='offer'){if(!$('each').checkValidity())return $('each').reportValidity();v=$('each').value;sheet='';send('all',v);return draw()}
  if(a==='period'){period=v;return draw()}
  if(a==='proof')return proof()
