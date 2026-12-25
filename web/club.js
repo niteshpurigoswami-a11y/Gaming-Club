@@ -1,6 +1,6 @@
 
 const $=id=>document.getElementById(id), root=$('root')
-let state,ws,pendingAction=null,animateUntil=0,tab='Home',hi=localStorage.hi==='1',muted=false,skew=0,timer,connected=false,period=0,creating=''
+let adminSearch='',state,ws,pendingAction=null,animateUntil=0,tab='Home',hi=localStorage.hi==='1',muted=false,skew=0,timer,connected=false,period=0,creating=''
 const tr=(en,h)=>hi?h:en,pts=n=>Number((n/100).toFixed(2)).toLocaleString('en-IN')
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const btn=(title,a,v=null,cls='')=>'<button class="'+cls+'" data-a="'+a+'" data-v="'+esc(JSON.stringify(v))+'">'+esc(title)+'</button>'
@@ -23,16 +23,42 @@ $('sound').onclick=()=>{muted=!muted;$('sound').textContent=muted?'×':'♫'}
 $('language').onclick=()=>{hi=!hi;localStorage.hi=hi?'1':'0';state?draw():login()}
 function login(){
  if(document.body)document.body.className='sign';sheet='';state=null;tab='Home'
- root.innerHTML='<div class="hero"><div class="crest">♛</div><h1>Gaming Club</h1><p>LUDO &nbsp; • &nbsp; TEEN PATTI</p><br><form id="login">'+tr('Member ID','सदस्य का नाम')+'<input required autocomplete="username" id="user" autocapitalize="off">'+tr('Password','पासवर्ड')+'<input required type="password" autocomplete="current-password" id="pass"><button class="wide gold">'+tr('Sign in','लॉग इन')+'</button></form><br><small>Invite only · Ask your club admin for access</small></div>'
+ root.innerHTML='<div class="hero"><div class="crest">♛</div><h1>Gaming Club</h1><p>LUDO &nbsp; • &nbsp; TEEN PATTI</p><br><form id="login">'+tr('Member ID','सदस्य का नाम')+'<input required autocomplete="username" id="user" autocapitalize="off">'+tr('Password','पासवर्ड')+'<input required type="password" autocomplete="current-password" id="pass"><button type="button" class="note" data-a="togglePassword" data-v="null">Show</button><button class="wide gold">'+tr('Sign in','लॉग इन')+'</button></form><br><small>Invite only · Ask your club admin for access</small></div>'
  $('login').onsubmit=async e=>{
   e.preventDefault()
   let res=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({u:$('user').value,p:$('pass').value})})
   if(res.ok)connect();else toast('Check login or retry later')
  }
 }
+let reconnectTimer,loggingOut=false
+function endSession(){
+ clearTimeout(reconnectTimer);clearTimeout(timer)
+ $('toast').hidden=true
+ connected=false;pendingAction=null;animateUntil=0
+ stopVoice();oldRoom=null;creating='';inviteCode='';joinInfo=null;adminSearch=''
+ const old=ws;ws=null
+ if(old&&old.readyState<2)old.close()
+ login()
+}
+async function logout(){
+ if(loggingOut)return
+ loggingOut=true;clearTimeout(reconnectTimer)
+ try{
+  const res=await fetch('/logout',{method:'POST',cache:'no-store',credentials:'same-origin'})
+  if(!res.ok)throw Error('logout')
+  endSession()
+ }catch(e){
+  toast(tr('Logout failed. Please retry.','लॉग आउट नहीं हुआ। फिर कोशिश करें।'))
+  if(!ws||ws.readyState>1){loggingOut=false;connect()}
+ }finally{loggingOut=false}
+}
 function connect(){
+ clearTimeout(reconnectTimer)
+ if(loggingOut)return
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
+ const socket=ws
  ws.onmessage=e=>{
+  if(ws!==socket||loggingOut)return
   let d=JSON.parse(e.data)
   if(d.preview){joinInfo=d.preview;sheet="join";draw();return}
   if(d.error){pendingAction=null;return toast(d.error)}
@@ -58,11 +84,20 @@ function connect(){
   }
   skew=Date.now()/1000-d.now;draw()
  }
- ws.onclose=e=>{
-  pendingAction=null;animateUntil=0;stopVoice();if(e.code===4001){connected=false;return login()}
-  if(!state&&!connected)return login()
-  connected=false;toast(tr('Reconnecting…','दोबारा जुड़ रहे हैं…'))
-  setTimeout(connect,1200)
+ ws.onclose=async e=>{
+  if(ws!==socket||loggingOut)return
+  pendingAction=null;animateUntil=0;stopVoice()
+  if(e.code===4001||(!state&&!connected))return endSession()
+  connected=false
+  // A failed handshake cannot carry a close reason; check the session explicitly.
+  try{
+   const res=await fetch('/session',{cache:'no-store',credentials:'same-origin'})
+   if(ws!==socket||loggingOut)return
+   if(res.status===401)return endSession()
+  }catch(e){}
+  if(ws!==socket||loggingOut)return
+  toast(tr('Reconnecting…','दोबारा जुड़ रहे हैं…'))
+  reconnectTimer=setTimeout(connect,1200)
  }
 }
 
@@ -114,11 +149,17 @@ function sheetUI(r){
 
 function admin(){
  let a=state.admin
- return panel('<h2>Club control</h2>'+a.report+row('Game commission',pts(a.commission))+row('Dealer tips received',pts(a.dealerTips||0))+acts(btn(state.maintenance?'Resume':'Maintenance','admin',['pause']),btn('New member','useradd'),btn('Reverse ID','reverse')))+
+ const playerRows=Object.entries(a.users).filter(([u])=>u.toLowerCase().includes(adminSearch.toLowerCase()))
+ const overview='<div class="adminStats">'+[['Players',Math.max(0,Object.keys(a.users).length-1)],['Online',state.online?.length||0],['Live tables',a.rooms.length],['Games (24h)',a.gamesToday||0],['Total free points',pts(a.totalPoints||0)],['Club deductions',pts(a.commission)]].map(([k,v])=>'<div><small>'+k+'</small><b>'+v+'</b></div>').join('')+'</div>'
+
+ return panel('<h2>Club control</h2>'+overview+esc(a.report)+row('Game commission',pts(a.commission))+row('Dealer tips received',pts(a.dealerTips||0))+row('Ludo deductions',pts(a.commissionByGame?.Ludo||0))+row('Teen Patti deductions',pts(a.commissionByGame?.['Teen Patti']||0))+acts(btn(state.maintenance?'Resume':'Maintenance','admin',['pause']),btn('New member','useradd'),btn('Reverse ID','reverse')))+
  panel('<h3>Dealer tips history</h3>'+((a.tipHistory||[]).slice().reverse().map(t=>row(esc(t.u)+' · '+new Date(t.at*1000).toLocaleString(),pts(t.n))).join('')||'<small>No tips yet</small>'))+
  panel('<h3>Requests</h3>'+Object.entries(a.requests).map(([k,q])=>q.user+' • '+(q.tg?'Join':pts(q.n)+' pts')+acts(btn('Approve','admin',['approve',[k,null]],'green'),!q.tg?btn('Edit','edit',k):'',btn('Reject','admin',['reject',[k,null]],'red'))).join(''))+
  panel('Review flags'+list(a.reviews||[]))+panel('Live rooms'+a.rooms.map(([id,g,p,n])=>row(id+' '+g+' '+p+' • '+n,p==='play'?btn('Refund','admin',['refund',id]):'')).join(''))+
- panel(Object.entries(a.users).map(([u,[b,locked]])=>u+' • '+pts(b)+acts(btn('± Points','adjust',u),btn('Reset','admin',['reset',u]),u==='admin'?'':btn(locked?'Enable':'Block','admin',['block',u]))).join(''))+panel(list(a.audit.slice().reverse()))
+ panel('<h3>Players</h3><input id="adminSearch" autocomplete="off" placeholder="Search member ID" value="'+esc(adminSearch)+'">'+btn('Clear search','clearSearch')+'<div id="adminPlayers">'+adminPlayerRows(playerRows,a)+'</div>')+panel('<h3>Audit log</h3>'+list(a.audit.slice().reverse()))
+}
+function adminPlayerRows(rows,a){
+ return rows.map(([u,[b,locked]])=>'<div class="adminPlayer"><div class="row"><b>'+esc(u)+'</b><span>'+pts(b)+' pts</span></div><small>'+esc(locked?'Blocked':a.playerStatus?.[u]||'Offline')+'</small>'+acts(btn('Add','credit',u,'green'),btn('Less','debit',u,'red'),btn('Reset','admin',['reset',u]),u==='admin'?'':btn(locked?'Enable':'Block','admin',['block',u])+btn('Logout','admin',['forceLogout',u]))+'</div>').join('')||'<small>No matching member ID</small>'
 }
 function page(){
  const s=state
@@ -190,7 +231,9 @@ function table(r,u){
  if(!canStart&&r.phase==='lobby')out+='<p class="center">'+tr('Everyone taps Ready before the host starts','शुरू करने के लिए सभी तैयार दबाएँ')+'</p>'
  return out+panel(l?(r.mode==='Team Up'?'Partners split 95% • after an exit 90%':({2:'95 / 0',3:'60 / 35 / 0',4:'55 / 27.5 / 12.5 / 0'})[r.n]+' % by place • club 5%'):'Blind ×1 • Seen ×2 • 3 blinds • cap ×250 • Club 5% • All in 10%')
 }
-root.oninput=e=>{if(e.target.id==='fee')entry=Number(e.target.value)||0}
+root.oninput=e=>{if(e.target.id==='fee')entry=Number(e.target.value)||0
+ if(e.target.id==='adminSearch'){adminSearch=e.target.value;const a=state.admin;$('adminPlayers').innerHTML=adminPlayerRows(Object.entries(a.users).filter(([u])=>u.toLowerCase().includes(adminSearch.toLowerCase())),a)}
+}
 function draw(){
  const s=state,u=s.me,r=s.room
  if(document.activeElement?.id==='fee'&&creating)entry=Number($('fee').value)||0
@@ -301,6 +344,10 @@ root.onkeydown=e=>{
 root.onclick=e=>{
  const b=e.target.closest('[data-a]');if(!b)return
  let a=b.dataset.a,v=JSON.parse(b.dataset.v)
+ if(a==='logout')return logout()
+ if(a==='clearSearch'){adminSearch='';return draw()}
+ if(a==='credit'||a==='debit'){const n=prompt(a==='credit'?'Add free points (min 100)':'Less available points');if(!n||!Number.isFinite(Number(n))||Number(n)<=0)return;if(!confirm((a==='credit'?'Add ':'Less ')+n+' points '+(a==='credit'?'to ':'from ')+v+'?'))return;return send('admin',['adjust',[v,(a==='debit'?'-':'')+n]])}
+ if(a==='togglePassword'){const p=$('pass');if(p){p.type=p.type==='password'?'text':'password';b.textContent=p.type==='password'?'Show':'Hide'}return}
  if(a==='avatar')return send(a,v)
  if(a==='create'&&!$('fee').checkValidity())return $('fee').reportValidity()
  if(a==='tab'){tab=v;creating='';return draw()}

@@ -242,3 +242,11 @@ nav{box-shadow:0 -6px 30px #02072255;background:#081237fa}
 .justResult .wildTransform{animation:transformJoker .55s .35s both;transform-box:fill-box;transform-origin:center}
 @keyframes oldJoker{0%{opacity:1;scale:1}70%{opacity:1;scale:.12 1}100%{opacity:0;scale:.1 1}}
 @media(prefers-reduced-motion:reduce){.jokerBefore{animation:none!important;opacity:0!important}}
+
+.adminStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}
+.adminStats>div{background:linear-gradient(145deg,#1d3151,#111d36);padding:12px;border:1px solid #52709d55;border-radius:12px}
+.adminStats small{display:block;color:#b6c8e1;font-size:12px}
+.adminStats b{display:block;color:#ffdf8f;font-size:22px;margin-top:4px;overflow-wrap:anywhere}
+.adminPlayer{padding:12px 0;border-bottom:1px solid #ffffff20}
+.adminPlayer small{color:#c1cde2}
+.adminPlayer .actions{margin-top:8px;flex-wrap:wrap}

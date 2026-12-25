@@ -1,0 +1,3 @@
+59 backend tests: existing game/WS coverage, V7 admin recovery, logout and stale cookie safety plus V8 active-game wallet changes, duplicate confirmation, Telegram menu search/pagination and authorization, registration/request allow/deny, eight-character temporary account login and forced permanent password change.
+316 server-snapshot UI screen states in Hindi/English; logout UI, authentication failure and ordinary reconnect; 10 offline practice transitions and 3 Choice Joker options.
+Automated testing runs locally against SQLite test databases and simulated Telegram command handlers. Live BotFather token, Telegram delivery, Railway/Postgres and physical iPhone/Android testing remain pending.
