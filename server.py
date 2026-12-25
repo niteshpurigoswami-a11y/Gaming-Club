@@ -23,6 +23,23 @@ def create(u,p,tg='',temp=True,bal=0):
     db['users'][u]=dict(hash=password(p),tg=tg,temp=temp,bal=0,session='',expiry=0,blocked=False,friends=[],incoming=[])
     if bal:record(db,u,bal,'Demo')
 
+def apply_admin_recovery():
+    """Operator-only, one-time reset from private deployment variables."""
+    request_id=env('ADMIN_RESET_ID','')
+    new_password=env('ADMIN_RESET_PASSWORD','')
+    if not request_id or not new_password:
+        return False
+    require(re.fullmatch(r'[A-Za-z0-9_-]{1,64}',request_id),'Invalid ADMIN_RESET_ID')
+    used=db.setdefault('admin_recovery_ids',[])
+    if request_id in used:
+        return False
+    p=db['users']['admin']
+    new_hash=password(new_password)
+    p.update(hash=new_hash,temp=True,session='',expiry=0)
+    used.append(request_id)
+    db['audit'].append([int(time()),'Admin password recovery','operator recovery'])
+    return True
+
 def setup():
     global con,db,pg
     pg=env('DATABASE_URL')
@@ -44,7 +61,9 @@ def setup():
                 continue
             if r['phase'] in ('pick','joker'):r.update(phase='lobby',turn='',jokerCard=None,jokerOptions=[],jokerRank=None)
             r['deadline']=0
+        recovered=apply_admin_recovery()
         save()
+        if recovered:print('Admin password reset completed; remove recovery variables.',flush=True)
     else:
         demo=env('DEMO')=='1'
         if demo:require(env('HOST','127.0.0.1')=='127.0.0.1' and not pg and not TOKEN)
